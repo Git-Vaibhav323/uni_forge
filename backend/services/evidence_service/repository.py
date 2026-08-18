@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -35,6 +36,8 @@ TEXT_DOC_TYPES = {"pdf", "document", "web", "html", "webpage"}
 # Images join the same pipeline via OCR (M7); everything downstream — conflict
 # detection, review holds, compatibility — is unchanged.
 READABLE_DOC_TYPES = TEXT_DOC_TYPES | set(IMAGE_DOC_TYPES)
+
+logger = logging.getLogger(__name__)
 
 
 def _attr_id() -> str:
@@ -243,7 +246,7 @@ def run_extraction(db: Session, project: ProjectRow) -> list[Attribute]:
     q_rows = list_q_rows(db, project.id)
     ctx = build_job_context(db, project, q_rows)
     if hits:
-        targets = extraction_targets(ctx, hits)
+        targets = extraction_targets(ctx, hits, q_rows)
         drafts = merge_hits(hits, targets)
         _persist(db, project, drafts)
     elif not catalog_batches:
@@ -253,6 +256,42 @@ def run_extraction(db: Session, project: ProjectRow) -> list[Attribute]:
         sync_catalog_evaluation(db, project, doc, parts)
 
     apply_user_answers_to_attributes(db, project, q_rows)
+    if project.goal == "replacement_recommendation":
+        try:
+            from shared.document_text import collect_document_excerpts
+            from shared.replacement_pipeline import (
+                replacement_job_needs_catalog,
+                run_replacement_pipeline,
+            )
+            from services.question_service.config import settings as q_settings
+            from shared.llm_ranker import LlmSettings
+
+            if replacement_job_needs_catalog(project, db):
+                excerpts = collect_document_excerpts(db, project.id)
+                excerpt_text = "\n".join(getattr(ex, "text", "") for ex in excerpts[:24])
+                run_replacement_pipeline(
+                    db,
+                    project,
+                    llm=LlmSettings(
+                        provider=q_settings.llm_provider,
+                        api_key=q_settings.llm_api_key,
+                        model=q_settings.llm_model,
+                    ),
+                    document_excerpt=excerpt_text,
+                )
+        except Exception:
+            logger.exception("Replacement discovery skipped during extraction")
+    try:
+        from services.evidence_service.web_scraper import enrich_from_scraped_urls
+
+        enrich_from_scraped_urls(
+            db,
+            project,
+            goal=project.goal,
+            category=project.category,
+        )
+    except Exception:
+        logger.exception("Web enrichment skipped for project %s", project.id)
     # Variants, compatibility findings and BOM lines all read the record we
     # just rebuilt, so they are re-derived here (M6). Must run BEFORE
     # sync_reviews, which turns failed compatibility rules into holds.

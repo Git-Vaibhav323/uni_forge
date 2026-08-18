@@ -16,9 +16,15 @@ const fieldStatusMap: Record<
   not_applicable: { label: "N/A", tone: "missing" },
 };
 
-export function FieldStatusBadge({ status }: { status: FieldStatus }) {
+export function FieldStatusBadge({
+  status,
+  label,
+}: {
+  status: FieldStatus;
+  label?: string;
+}) {
   const cfg = fieldStatusMap[status];
-  return <Badge tone={cfg.tone}>{cfg.label}</Badge>;
+  return <Badge tone={cfg.tone}>{label ?? cfg.label}</Badge>;
 }
 
 const projectStatusTone: Record<ProjectStatus, "verified" | "review" | "conflict" | "missing" | "accent"> = {

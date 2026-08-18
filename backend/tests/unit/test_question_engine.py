@@ -75,6 +75,18 @@ def test_conditional_rule_physical_environment_adds_max_temperature() -> None:
     assert "max_temperature" in {s.field for s in specs}
 
 
+def test_conditional_rule_site_access_on_field_install() -> None:
+    answers = {"installation_environment": "Field / on-site"}
+    specs = active_required_fields("product_datasheet", "Physical product", answers)
+    assert "site_access_requirements" in {s.field for s in specs}
+
+
+def test_conditional_rule_integration_on_another_system() -> None:
+    answers = {"operating_medium": "Another system"}
+    specs = active_required_fields("product_datasheet", "Software or app", answers)
+    assert "integration_requirements" in {s.field for s in specs}
+
+
 def test_user_answer_overrides_evidence() -> None:
     ctx = JobContext(
         project_id="prj-test",
@@ -93,7 +105,7 @@ def test_idk_is_unsatisfied() -> None:
     assert is_satisfied("idk") is False
 
 
-def test_goal_fields_asked_before_common() -> None:
+def test_goal_only_uses_replacement_bootstrap() -> None:
     ctx = JobContext(
         project_id="prj-test",
         name="Replace legacy pump",
@@ -106,7 +118,7 @@ def test_goal_fields_asked_before_common() -> None:
     )
     nxt = pick_next_question(ctx)
     assert nxt is not None
-    assert nxt.spec.field in {"existing_part_number", "reason_for_replacement"}
+    assert nxt.spec.field == "existing_part_number"
 
 
 def test_pick_next_without_llm_uses_priority() -> None:

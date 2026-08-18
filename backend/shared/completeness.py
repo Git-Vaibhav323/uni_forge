@@ -13,6 +13,21 @@ from dataclasses import dataclass
 PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 UNSATISFIED = {"", "i don't know", "i dont know", "unknown", "idk"}
 
+# Requirement phrases — useful for inference but not concrete product identity.
+_PLACEHOLDER_ANSWER_FRAGMENTS = (
+    "whatever",
+    "what ever",
+    "compatible with my",
+    "compatible with backend",
+    "check from docs",
+    "check the docs",
+    "see docs",
+    "from docs",
+    "whole react",
+    "whole ",
+    "entire ",
+)
+
 
 @dataclass(frozen=True)
 class RequiredField:
@@ -133,76 +148,11 @@ GOAL_FIELDS: dict[str, tuple[RequiredField, ...]] = {
             "Unknown",
         ),
     ),
-    "technical_quotation": (
-        RequiredField(
-            field="quantity",
-            text="What quantity is being quoted?",
-            why_asked="Price and lead time are meaningless without quantity.",
-            priority="high",
-            input_type="number",
-        ),
-        RequiredField(
-            field="delivery_requirement",
-            text="Any delivery or site constraint the quote must honour?",
-            why_asked="Lead time and packing depend on this, not on the datasheet.",
-            priority="medium",
-        ),
-    ),
-    "product_datasheet": (
-        RequiredField(
-            field="key_rating",
-            text="What is the headline fact or spec that must appear?",
-            why_asked="A summary without its main point is not publishable.",
-            priority="critical",
-        ),
-    ),
-    "installation_package": (
-        _select(
-            "mounting_orientation",
-            "How should this be set up or deployed?",
-            "Setup steps depend on orientation and access.",
-            "high",
-            "Standard setup",
-            "Custom setup",
-            "Remote / hands-off",
-            "Any",
-        ),
-        RequiredField(
-            field="power_supply",
-            text="What power, access, or prerequisites are available on site?",
-            why_asked="Setup instructions need the real environment.",
-            priority="critical",
-        ),
-    ),
-    "replacement_recommendation": (
-        RequiredField(
-            field="existing_part_number",
-            text="What exists today that needs to change?",
-            why_asked="Upgrades are defined against what is installed now — not a guess.",
-            priority="critical",
-        ),
-        RequiredField(
-            field="reason_for_replacement",
-            text="Why does it need to change?",
-            why_asked="Broken, obsolete, and upsized changes follow different paths.",
-            priority="high",
-        ),
-    ),
-    "rfq_response": (
-        RequiredField(
-            field="customer_requirement",
-            text="What is the customer actually asking for, in one sentence?",
-            why_asked="The RFQ response has to map their list onto the catalog, field by field.",
-            priority="critical",
-        ),
-        RequiredField(
-            field="quantity",
-            text="What quantity did they request?",
-            why_asked="An RFQ with no quantity is not answerable.",
-            priority="high",
-            input_type="number",
-        ),
-    ),
+    "technical_quotation": (),
+    "product_datasheet": (),
+    "installation_package": (),
+    "replacement_recommendation": (),
+    "rfq_response": (),
 }
 
 # Goals that ask only goal-specific (+ category) fields — not the COMMON catalog block.
@@ -264,16 +214,68 @@ CATEGORY_FIELDS: tuple[tuple[str, RequiredField], ...] = (
         ),
     ),
     (
+        "bundle",
+        RequiredField(
+            field="bundle_item_count",
+            text="How many distinct items are in the bundle?",
+            why_asked="Line counts and BOM structure follow from the item count.",
+            priority="high",
+            input_type="number",
+        ),
+    ),
+    (
+        "kit",
+        RequiredField(
+            field="primary_component",
+            text="Which item is the primary or anchor component of the bundle?",
+            why_asked="The datasheet headline spec usually belongs to the lead item.",
+            priority="high",
+        ),
+    ),
+    (
+        "kit",
+        _select(
+            "assembly_level",
+            "Is this sold pre-assembled or as components to assemble?",
+            "Install and datasheet content differ for kits vs assembled units.",
+            "high",
+            "Pre-assembled",
+            "Customer assembles",
+            "Partially assembled",
+            "Not applicable",
+        ),
+    ),
+    (
+        "industrial",
+        RequiredField(
+            field="supply_voltage",
+            text="What supply voltage or power level applies?",
+            why_asked="Electrical ratings are mandatory on industrial datasheets.",
+            priority="critical",
+        ),
+    ),
+    (
+        "industrial",
+        RequiredField(
+            field="maximum_pressure",
+            text="What maximum working pressure or rating applies?",
+            why_asked="Process equipment datasheets must state the governing limit.",
+            priority="critical",
+        ),
+    ),
+    (
         "industrial",
         _select(
-            "fail_safe_mode",
-            "What should happen on power or signal loss?",
-            "Fail position is safety-critical on plant equipment.",
-            "critical",
-            "Fail safe / off",
-            "Fail open",
-            "Hold last position",
-            "Not applicable",
+            "connection_standard",
+            "What connection or interface standard applies?",
+            "Mismatched interfaces are a common source of rework.",
+            "high",
+            "NPT",
+            "Flanged",
+            "Tri-clamp",
+            "Threaded",
+            "Custom",
+            "Unknown",
         ),
     ),
     (
@@ -460,24 +462,39 @@ def all_critical_field_names() -> frozenset[str]:
 
 
 def required_fields(goal: str, category: str = "") -> list[RequiredField]:
-    """Merge goal (+ optional COMMON) + category extras."""
+    """Merge goal (+ optional COMMON) + category extras.
+
+    Goal-only deliverables use document-aware adaptive questions — no fixed
+    catalog fields are merged here.
+    """
     merged: dict[str, RequiredField] = {}
     if goal not in GOAL_ONLY:
         for spec in COMMON:
             merged[spec.field] = spec
     for spec in GOAL_FIELDS.get(goal, ()):
         merged[spec.field] = spec
-    haystack = (category or "").lower().replace("-", " ").replace("_", " ")
-    for needle, spec in CATEGORY_FIELDS:
-        if needle in haystack:
-            merged.setdefault(spec.field, spec)
+    if goal not in GOAL_ONLY:
+        haystack = (category or "").lower().replace("-", " ").replace("_", " ")
+        for needle, spec in CATEGORY_FIELDS:
+            if needle in haystack:
+                merged.setdefault(spec.field, spec)
     return list(merged.values())
 
 
 def is_satisfied(answer: str | None) -> bool:
     if answer is None:
         return False
-    return answer.strip().lower() not in UNSATISFIED
+    stripped = answer.strip()
+    low = stripped.lower()
+    if low in UNSATISFIED:
+        return False
+    if any(fragment in low for fragment in _PLACEHOLDER_ANSWER_FRAGMENTS):
+        return False
+    if " to " in low and any(
+        token in low for token in ("react", "angular", "vue", "migrate", "migration")
+    ):
+        return False
+    return True
 
 
 def is_not_applicable(answer: str | None) -> bool:

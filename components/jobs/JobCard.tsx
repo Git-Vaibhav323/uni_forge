@@ -47,7 +47,7 @@ export function JobCard({
 
       <div className="mt-3">
         <div className="flex items-baseline justify-between">
-          <span className="label-caps">Cited</span>
+          <span className="label-caps">Questions</span>
           <span className="num font-mono text-[12px]">
             {project.completionScore}%
           </span>

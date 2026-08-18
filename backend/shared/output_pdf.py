@@ -9,6 +9,7 @@ from fpdf import FPDF
 from shared.output_render import (
     RenderContext,
     STATUS_EXPLANATIONS,
+    _collect_unique_sources,
     _label,
     goal_title,
 )
@@ -107,7 +108,10 @@ def render_pdf(context: RenderContext) -> bytes:
         pdf.ln(2)
 
     if context.recommendation_summary or context.recommendations:
-        pdf.heading("Engineering analysis", size=13)
+        pdf.heading("Engineering analysis (optional)", size=13)
+        pdf.paragraph(
+            "Generated for planning only — separate from sourced facts above."
+        )
         if context.recommendation_summary:
             pdf.paragraph(context.recommendation_summary)
         if context.recommendations:
@@ -202,6 +206,12 @@ def render_pdf(context: RenderContext) -> bytes:
         pdf.heading("QA notes", size=13)
         for note in context.qa_notes:
             pdf.bullet(note)
+
+    sources = _collect_unique_sources(context)
+    if sources:
+        pdf.heading("Sources", size=13)
+        for index, source in enumerate(sources, start=1):
+            pdf.bullet(f"[{index}] {source}")
 
     pdf.ln(4)
     pdf.set_font("Helvetica", "I", 9)

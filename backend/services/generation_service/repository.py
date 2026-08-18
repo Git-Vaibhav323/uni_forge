@@ -26,8 +26,15 @@ from shared.output_format import (
     output_filename,
     render_artifact,
 )
+from shared.replacement_pipeline import (
+    catalog_product_summaries,
+    replacement_job_needs_catalog,
+    restore_replacement_compatibility,
+    run_replacement_pipeline,
+)
 from shared.output_render import (
     RenderBomLine,
+    RenderCatalogProduct,
     RenderContext,
     RenderField,
     RenderFinding,
@@ -35,6 +42,7 @@ from shared.output_render import (
     render,
 )
 from shared.qa import PUBLISHABLE_STATUSES, QaResult, evaluate
+from shared.question_filter import prioritized_open_fields
 from shared.recommendation_engine import RecommendationContext, build_recommendations
 from shared.relationship_sync import resolve_relationships
 from shared.review_sync import OPEN_STATUSES, sync_reviews
@@ -338,14 +346,40 @@ def run_qa(db: Session, project: ProjectRow) -> tuple[QaResult, _RecordSnapshot]
             if row.status == "missing"
         )
 
-    return evaluate(
+    qa = evaluate(
         conflicting_fields=conflicting,
         pending_holds=holds,
         missing_fields=missing,
         unverified_fields=unverified,
         abstained_rules=abstained,
         unresolved_bom_lines=unresolved_bom,
-    ), snapshot
+    )
+
+    attrs = list(
+        db.scalars(select(AttributeRow).where(AttributeRow.project_id == project.id)).all()
+    )
+    ev_map: dict[str, list[AttributeEvidenceRow]] = {}
+    if attrs:
+        for row in db.scalars(
+            select(AttributeEvidenceRow).where(
+                AttributeEvidenceRow.attribute_id.in_([a.id for a in attrs])
+            )
+        ).all():
+            ev_map.setdefault(row.attribute_id, []).append(row)
+    pending_fields = prioritized_open_fields(
+        goal=project.goal,
+        category=project.category,
+        attrs=attrs,
+        evidence_by_attr=ev_map,
+    )
+    if pending_fields:
+        labels = ", ".join(pending_fields[:6])
+        suffix = "…" if len(pending_fields) > 6 else ""
+        qa.warnings.append(
+            f"{len(pending_fields)} field(s) may still need confirmation: {labels}{suffix}."
+        )
+
+    return qa, snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -404,6 +438,18 @@ def _build_context(
         use_llm=use_llm,
     )
 
+    catalog_products = [
+        RenderCatalogProduct(
+            part_number=item["part_number"],
+            description=item["description"],
+            manufacturer=item["manufacturer"],
+            brand=item["brand"],
+            mfr_url=item["mfr_url"],
+            coverage=item["coverage"],
+        )
+        for item in catalog_product_summaries(db, project.id)
+    ]
+
     return RenderContext(
         project_id=project.id,
         project_name=project.name,
@@ -417,6 +463,7 @@ def _build_context(
         qa_notes=qa.notes,
         recommendation_summary=summary,
         recommendations=recommendations,
+        catalog_products=catalog_products,
     )
 
 
@@ -586,7 +633,32 @@ def generate_output(
     if output_type == DELIVERY_FORMAT:
         return _generate_delivery_format(db, project, output_type)
 
+    excerpt_text = ""
+    if project.goal == "replacement_recommendation" and replacement_job_needs_catalog(
+        project, db
+    ):
+        document_excerpts = collect_document_excerpts(db, project.id)
+        excerpt_text = "\n".join(getattr(ex, "text", "") for ex in document_excerpts[:24])
+
+    # Sync user answers first — fulfillment runs after so catalog-derived identity
+    # (manufacturer, part number, URLs) is not overwritten by requirement phrases.
     qa, snapshot = run_qa(db, project)
+
+    catalog_rows = 0
+    if project.goal == "replacement_recommendation" and replacement_job_needs_catalog(
+        project, db
+    ):
+        catalog_rows = run_replacement_pipeline(
+            db,
+            project,
+            llm=_llm_settings(),
+            document_excerpt=excerpt_text,
+        )
+        if catalog_rows > 0:
+            restore_replacement_compatibility(db, project, document_excerpt=excerpt_text)
+            established, withheld = _collect(db, project)
+            snapshot = _RecordSnapshot(established=established, withheld=withheld)
+        db.flush()
     document_excerpts = collect_document_excerpts(db, project.id)
     now = datetime.now(timezone.utc)
     output_id = _output_id()
@@ -595,8 +667,6 @@ def generate_output(
     _replace_existing(db, project.id, output_type)
 
     if not qa.passed:
-        # Nothing legitimate to write, so no file is written. The row exists so
-        # the Outputs tab can say exactly what is blocking it.
         row = OutputRow(
             id=output_id,
             project_id=project.id,
@@ -612,6 +682,8 @@ def generate_output(
         )
         db.add(row)
         db.commit()
+        if catalog_rows > 0:
+            _generate_delivery_format(db, project, DELIVERY_FORMAT)
         return row_to_output(row)
 
     report_context = _build_context(
@@ -644,6 +716,10 @@ def generate_output(
     project.status = "generated"
     project.updated_at = now
     db.commit()
+
+    if catalog_rows > 0:
+        _generate_delivery_format(db, project, DELIVERY_FORMAT)
+
     return row_to_output(row)
 
 

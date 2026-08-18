@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import type { Project, Question } from "@/lib/types";
+import type { Attribute, Project, Question } from "@/lib/types";
 import { PROJECT_GOAL_LABELS } from "@/lib/types";
 import type { OutputArtifact } from "@/lib/types";
 import type { StepId, WorkflowStep } from "@/lib/workflow";
+import { citationPercent } from "@/lib/analytics";
 import { JobStepper } from "./JobStepper";
 import { JobContextMenu } from "./JobContextMenu";
 import { DownloadOutputButton } from "./DownloadOutputButton";
@@ -19,16 +20,21 @@ import { ProjectStatusBadge } from "@/components/shared/StatusBadge";
 export function JobHeader({
   project,
   questions,
+  attributes,
   steps,
   currentStep,
   latestOutput,
 }: {
   project: Project;
   questions: Question[] | undefined;
+  attributes: Attribute[] | undefined;
   steps: WorkflowStep[];
   currentStep: StepId;
   latestOutput: OutputArtifact | undefined;
 }) {
+  const hasAttributeRecord = (attributes?.length ?? 0) > 0;
+  const cited = hasAttributeRecord ? citationPercent(attributes) : null;
+
   return (
     <header className="border-b border-line bg-panel px-4 py-3 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -47,7 +53,11 @@ export function JobHeader({
             <span aria-hidden="true">·</span>
             <span>{PROJECT_GOAL_LABELS[project.goal]}</span>
             <span aria-hidden="true">·</span>
-            <span className="num">{project.completionScore}% cited</span>
+            {cited !== null ? (
+              <span className="num">{cited}% cited</span>
+            ) : (
+              <span className="num">{project.completionScore}% questions</span>
+            )}
             <ProjectStatusBadge status={project.status} />
           </p>
         </div>

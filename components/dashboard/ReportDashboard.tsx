@@ -62,6 +62,14 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
   const [summaryLoading, setSummaryLoading] = useState(false);
 
   const output = workflow.latestOutput;
+  const deliveryOutput = useMemo(
+    () =>
+      (outputs ?? []).find(
+        (artifact) =>
+          artifact.type === "delivery_format" && Boolean(artifact.downloadUrl)
+      ),
+    [outputs]
+  );
 
   const completeness = useMemo(
     () => buildCompleteness(attributes),
@@ -129,9 +137,31 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
 
   const blocked = workflow.needsReview;
   const showComparison = comparison.length > 0;
+  const hasCaveats =
+    gaps.length > 0 ||
+    output?.status === "generated" ||
+    (output?.qaNotes?.length ?? 0) > 0;
+  const citationScore = completeness.citedPercent;
 
   return (
     <div className="space-y-4">
+      {output && hasCaveats && !blocked && (
+        <div className="flex flex-wrap items-start gap-2.5 border border-review/40 bg-review-soft/40 px-4 py-3">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-review" />
+          <div>
+            <p className="text-[13px] font-medium text-ink">
+              Printed with {gaps.length} documented gap
+              {gaps.length === 1 ? "" : "s"}
+            </p>
+            <p className="mt-0.5 text-[12px] text-muted">
+              {citationScore}% of fields carry a citation ({completeness.cited}{" "}
+              of {completeness.total}). Gaps are listed in the report rather
+              than invented — close them below to strengthen the record.
+            </p>
+          </div>
+        </div>
+      )}
+
       {blocked && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-conflict/40 bg-conflict-soft/50 px-4 py-3">
           <div className="flex items-start gap-2.5">
@@ -181,9 +211,30 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
                 : "Print report"}
             </Button>
             <DownloadOutputButton output={output} />
+            {deliveryOutput && (
+              <DownloadOutputButton
+                output={deliveryOutput}
+                variant="secondary"
+                labelPrefix="Download"
+              />
+            )}
           </div>
         </CardHeader>
         <CardBody>
+          {deliveryOutput && project.goal === "replacement_recommendation" && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface-soft/40 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-ink">
+                  Delivery format ready
+                </p>
+                <p className="mt-0.5 text-[12px] text-muted">
+                  {deliveryOutput.filename} — enriched replacement product
+                  records in the 252-column schema.
+                </p>
+              </div>
+              <DownloadOutputButton output={deliveryOutput} variant="primary" />
+            </div>
+          )}
           {blocked && (
             <p className="mb-2 text-[12px] text-review">
               Printing is disabled while holds are open.
@@ -249,10 +300,10 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
       </Card>
 
       {/* Headline numbers */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Card>
           <CardBody className="flex items-center gap-3">
-            <CompletenessGauge value={project.completionScore} />
+            <CompletenessGauge value={citationScore} />
             <div>
               <p className="text-[13px] font-medium">Cited</p>
               <p className="text-[12px] text-muted">
@@ -261,6 +312,11 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
             </div>
           </CardBody>
         </Card>
+        <StatCard
+          label="Questions answered"
+          value={`${project.completionScore}%`}
+          hint="setup progress"
+        />
         <StatCard
           label="Established"
           value={String(established.established)}
@@ -413,26 +469,31 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
               {gaps.map((gap) => (
                 <li
                   key={gap.field}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
                 >
                   <div className="min-w-0">
                     <p className="text-[13px] font-medium capitalize">
                       {gap.field.replace(/_/g, " ")}
                     </p>
-                    <p className="text-[12px] text-muted">{gap.reason}</p>
+                    <p className="mt-0.5 text-[12px] text-muted">{gap.reason}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    <FieldStatusBadge status={gap.status} />
+                    <FieldStatusBadge
+                      status={gap.status}
+                      label={gap.status === "missing" ? "Gap" : undefined}
+                    />
                     <Link
                       href={stepHref(
                         projectId,
                         gap.remedy === "question" ? "questions" : "evidence"
                       )}
-                      className="text-[12px] text-accent underline-offset-2 hover:underline"
                     >
-                      {gap.remedy === "question"
-                        ? "Back to questions"
-                        : "Add evidence"}
+                      <Button variant="secondary" size="sm">
+                        {gap.remedy === "question"
+                          ? "Answer question"
+                          : "Add evidence"}
+                        <ArrowRight size={13} />
+                      </Button>
                     </Link>
                   </div>
                 </li>

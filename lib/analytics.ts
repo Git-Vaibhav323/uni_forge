@@ -79,6 +79,11 @@ export function buildCompleteness(
   };
 }
 
+/** Citation coverage from attributes — the metric the report dashboard should show. */
+export function citationPercent(attributes: Attribute[] | undefined): number {
+  return buildCompleteness(attributes).citedPercent;
+}
+
 export interface EstablishedBreakdown {
   rows: { name: string; established: number; notEstablished: number }[];
   established: number;

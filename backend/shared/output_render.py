@@ -72,6 +72,16 @@ class RenderRecommendation:
     rationale: str
 
 
+@dataclass(frozen=True)
+class RenderCatalogProduct:
+    part_number: str
+    description: str
+    manufacturer: str
+    brand: str
+    mfr_url: str
+    coverage: str
+
+
 @dataclass
 class RenderContext:
     project_id: str
@@ -86,6 +96,7 @@ class RenderContext:
     qa_notes: list[str] = dataclass_field(default_factory=list)
     recommendation_summary: str | None = None
     recommendations: list[RenderRecommendation] = dataclass_field(default_factory=list)
+    catalog_products: list[RenderCatalogProduct] = dataclass_field(default_factory=list)
 
 
 def _cell(text: str | None) -> str:
@@ -136,6 +147,18 @@ def _render_narrative(narrative) -> list[str]:
     return lines
 
 
+def _collect_unique_sources(context: RenderContext) -> list[str]:
+    seen: set[str] = set()
+    sources: list[str] = []
+    for field in context.established:
+        for citation in field.citations:
+            if citation in seen:
+                continue
+            seen.add(citation)
+            sources.append(citation)
+    return sources
+
+
 def render(context: RenderContext) -> str:
     """Build a detailed markdown report. Every stated value carries its source."""
     from shared.report_builder import build_report_narrative
@@ -160,7 +183,12 @@ def render(context: RenderContext) -> str:
     lines.extend(_render_narrative(narrative))
 
     if context.recommendation_summary or context.recommendations:
-        lines.append("## Engineering analysis")
+        lines.append("## Engineering analysis (optional — not sourced facts)")
+        lines.append("")
+        lines.append(
+            "_The section below is generated for planning only. "
+            "It is separate from the sourced record above._"
+        )
         lines.append("")
         if context.recommendation_summary:
             lines.append(context.recommendation_summary)
@@ -268,6 +296,14 @@ def render(context: RenderContext) -> str:
         lines.append("")
         for note in context.qa_notes:
             lines.append(f"- {note}")
+        lines.append("")
+
+    sources = _collect_unique_sources(context)
+    if sources:
+        lines.append("## Sources")
+        lines.append("")
+        for index, source in enumerate(sources, start=1):
+            lines.append(f"{index}. {source}")
         lines.append("")
 
     lines.append("---")

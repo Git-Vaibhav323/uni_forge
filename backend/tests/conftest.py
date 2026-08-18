@@ -202,9 +202,14 @@ def generation_client(
 
 
 @pytest.fixture
-def question_client(db_session: Session) -> Generator[TestClient, None, None]:
+def question_client(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> Generator[TestClient, None, None]:
     from services.question_service.main import app
     from services.question_service.routers import questions as questions_router
+
+    monkeypatch.setattr("services.question_service.config.settings.llm_provider", "off")
+    monkeypatch.setattr("services.question_service.config.settings.llm_api_key", None)
 
     configure_engine(TEST_DATABASE_URL)
 

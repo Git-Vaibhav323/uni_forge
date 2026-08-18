@@ -156,7 +156,8 @@ export interface Project {
   goal: ProjectGoal;
   category: string;
   status: ProjectStatus;
-  completionScore: number; // 0–100
+  /** Questions answered on the job (0–100). Not the same as citation coverage. */
+  completionScore: number;
   createdAt: string;
   updatedAt: string;
   documents: ProjectDocument[];

@@ -72,7 +72,7 @@ export default function JobsHubPage() {
           <h1 className="text-[17px] font-semibold">Jobs on this desk</h1>
           <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-muted">
             {projects
-              ? `${counts.open} still open. Completeness is how much of the record is cited — not how much text was extracted.`
+              ? `${counts.open} still open. Question progress shows how much setup is done — citation coverage appears once evidence is on the record.`
               : "Reading the local drawer…"}
           </p>
         </div>

@@ -47,6 +47,10 @@ def enrich_question(spec: RequiredField, ctx: ScenarioContext) -> EnrichedQuesti
         elif spec.field == "reason_for_replacement":
             text = f"Why does “{ctx.name}” need to change?{doc}"
             why = "The reason drives what options are acceptable."
+        elif spec.field == "target_specification":
+            text = f"What must a replacement for “{ctx.name}” meet or beat?{doc}"
+        elif spec.field == "duty_requirements":
+            text = f"What duty or load must stay covered for “{ctx.name}”?{doc}"
 
     elif goal == "rfq_response":
         if spec.field == "customer_requirement":
@@ -54,6 +58,10 @@ def enrich_question(spec: RequiredField, ctx: ScenarioContext) -> EnrichedQuesti
             why = "The response must track back to their ask, line by line."
         elif spec.field == "quantity":
             text = f"What quantity was requested for “{ctx.name}”?{doc}"
+        elif spec.field == "response_deadline":
+            text = f"When is the RFQ response due for “{ctx.name}”?{doc}"
+        elif spec.field == "delivery_requirement":
+            text = f"What delivery constraints apply to “{ctx.name}”?{doc}"
 
     elif goal == "bom_generation":
         if spec.field == "application":
@@ -71,12 +79,24 @@ def enrich_question(spec: RequiredField, ctx: ScenarioContext) -> EnrichedQuesti
     elif goal == "product_datasheet":
         if spec.field == "key_rating":
             text = f"What headline fact must appear for “{ctx.name}”?{doc}"
+        elif spec.field == "intended_use":
+            text = f"What is “{ctx.name}” primarily used for?{doc}"
+        elif spec.field == "operating_limits":
+            text = f"What governing limits must the datasheet state for “{ctx.name}”?{doc}"
+        elif spec.field == "included_accessories":
+            text = f"What is included with “{ctx.name}”?{doc}"
 
     elif goal == "installation_package":
         if spec.field == "mounting_orientation":
             text = f"How should “{ctx.name}” be set up?{doc}"
         elif spec.field == "power_supply":
             text = f"What is available on site to support “{ctx.name}”?{doc}"
+        elif spec.field == "site_prerequisites":
+            text = f"What must be ready on site before installing “{ctx.name}”?{doc}"
+        elif spec.field == "commissioning_requirements":
+            text = f"What sign-off is required after “{ctx.name}” is installed?{doc}"
+        elif spec.field == "tools_and_consumables":
+            text = f"What tools or consumables does installing “{ctx.name}” require?{doc}"
 
     elif goal == "product_configuration":
         if spec.field == "maximum_pressure" and not industrial:
@@ -98,6 +118,12 @@ def enrich_question(spec: RequiredField, ctx: ScenarioContext) -> EnrichedQuesti
     elif "kit" in hay or "bundle" in hay:
         if spec.field == "bundle_contents":
             text = f"What belongs in the “{ctx.name}” bundle?{doc}"
+        elif spec.field == "primary_component":
+            text = f"Which item is the lead component in “{ctx.name}”?{doc}"
+        elif spec.field == "bundle_item_count":
+            text = f"How many distinct items are in “{ctx.name}”?{doc}"
+        elif spec.field == "assembly_level":
+            text = f"Is “{ctx.name}” sold assembled or as parts to build?{doc}"
 
     # Industrial-only wording
     if industrial:

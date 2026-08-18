@@ -27,6 +27,7 @@ def sync_catalog_evaluation(
     parts: list[CatalogPart],
     *,
     llm: LlmSettings | None = None,
+    verify_sources: bool = False,
 ) -> CatalogEvaluationResult:
     """Evaluate and enrich catalog rows, replacing this document's lines.
 
@@ -35,7 +36,7 @@ def sync_catalog_evaluation(
     """
     result = evaluate_catalog(parts)
     enriched_by_row = {
-        enriched.part.row_index: enriched for enriched in enrich_parts(parts, llm=llm)
+        enriched.part.row_index: enriched for enriched in enrich_parts(parts, llm=llm, verify_sources=verify_sources)
     }
     now = datetime.now(timezone.utc)
 

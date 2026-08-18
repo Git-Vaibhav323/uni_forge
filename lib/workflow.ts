@@ -14,6 +14,7 @@ import type {
   Question,
   ReviewItem,
 } from "./types";
+import { DELIVERY_FORMAT_OUTPUT } from "./types";
 
 export type StepId =
   | "setup"
@@ -142,7 +143,46 @@ export function hasUsableOutput(outputs: OutputArtifact[] | undefined): boolean 
 export function latestOutput(
   outputs: OutputArtifact[] | undefined
 ): OutputArtifact | undefined {
-  const list = (outputs ?? []).filter((o) => o.status !== "draft");
+  return latestOutputOfType(outputs);
+}
+
+/** Latest printable report artifact (PDF/Markdown), not the delivery CSV. */
+export function latestReportOutput(
+  outputs: OutputArtifact[] | undefined
+): OutputArtifact | undefined {
+  const list = (outputs ?? []).filter(
+    (o) =>
+      o.status !== "draft" &&
+      o.type !== DELIVERY_FORMAT_OUTPUT &&
+      Boolean(o.downloadUrl)
+  );
+  if (list.length === 0) {
+    return (outputs ?? []).find(
+      (o) => o.status !== "draft" && o.type !== DELIVERY_FORMAT_OUTPUT
+    );
+  }
+  return [...list].sort((a, b) => {
+    const at = a.generatedAt ? Date.parse(a.generatedAt) : 0;
+    const bt = b.generatedAt ? Date.parse(b.generatedAt) : 0;
+    return bt - at;
+  })[0];
+}
+
+export function latestDeliveryOutput(
+  outputs: OutputArtifact[] | undefined
+): OutputArtifact | undefined {
+  return latestOutputOfType(outputs, DELIVERY_FORMAT_OUTPUT);
+}
+
+function latestOutputOfType(
+  outputs: OutputArtifact[] | undefined,
+  type?: string
+): OutputArtifact | undefined {
+  const list = (outputs ?? []).filter((o) => {
+    if (o.status === "draft") return false;
+    if (type) return o.type === type;
+    return true;
+  });
   if (list.length === 0) return undefined;
   return [...list].sort((a, b) => {
     const at = a.generatedAt ? Date.parse(a.generatedAt) : 0;
@@ -224,7 +264,7 @@ export function deriveWorkflow(input: WorkflowInput): WorkflowView {
     project ? project.pendingApprovalsCount : 0
   );
 
-  const output = latestOutput(outputs);
+  const output = latestReportOutput(outputs);
   const generated = hasUsableOutput(outputs);
 
   const documents = project?.documents ?? [];

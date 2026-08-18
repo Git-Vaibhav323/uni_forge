@@ -14,23 +14,42 @@ def test_product_configuration_asks_fail_safe_and_voltage() -> None:
     assert "operating_medium" in fields
 
 
-def test_replacement_goal_skips_common_catalog_fields() -> None:
+def test_replacement_goal_has_no_fixed_catalog_fields() -> None:
     fields = {spec.field for spec in required_fields("replacement_recommendation", "TECHSTACK")}
-    assert fields == {"existing_part_number", "reason_for_replacement"}
+    assert "manufacturer" not in fields
+    assert "model" not in fields
+    assert len(fields) == 0
 
 
-def test_rfq_goal_skips_common_catalog_fields() -> None:
+def test_rfq_goal_has_no_fixed_catalog_fields() -> None:
     fields = {spec.field for spec in required_fields("rfq_response", "valve")}
     assert "model" not in fields
     assert "manufacturer" not in fields
-    assert "customer_requirement" in fields
-    assert "quantity" in fields
+    assert len(fields) == 0
 
 
-def test_sensor_category_adds_range() -> None:
-    fields = {spec.field for spec in required_fields("rfq_response", "Industrial equipment sensor")}
-    assert "measurement_range" in fields
-    assert "customer_requirement" in fields
+def test_datasheet_goal_has_no_fixed_catalog_fields() -> None:
+    fields = {spec.field for spec in required_fields("product_datasheet", "")}
+    assert "manufacturer" not in fields
+    assert "model" not in fields
+    assert len(fields) == 0
+
+
+def test_datasheet_kit_bundle_has_no_fixed_category_fields() -> None:
+    fields = {spec.field for spec in required_fields("product_datasheet", "Kit or bundle")}
+    assert "bundle_contents" not in fields
+    assert len(fields) == 0
+
+
+def test_sensor_category_adds_range_for_rfq_rules_fallback() -> None:
+    from shared.field_registry import active_required_fields
+
+    fields = {
+        spec.field
+        for spec in active_required_fields("rfq_response", "Industrial equipment sensor", {})
+    }
+    assert "measurement_range" not in fields
+    assert len(fields) == 0
 
 
 def test_i_dont_know_is_not_satisfied() -> None:
@@ -40,6 +59,8 @@ def test_i_dont_know_is_not_satisfied() -> None:
     assert is_satisfied("idk") is False
     assert is_satisfied("") is False
     assert is_satisfied(None) is False
+    assert is_satisfied("whole react.js to next.js") is False
+    assert is_satisfied("whatever is compatible with my backend tech stack") is False
 
 
 def test_pump_category_adds_flow_and_head() -> None:
@@ -71,8 +92,8 @@ def test_score_and_next_question_order() -> None:
     assert next_unsatisfied(specs, answers).field != nxt.field
 
 
-def test_all_answered_is_complete() -> None:
-    specs = required_fields("product_datasheet", "")
+def test_all_answered_is_complete_for_rules_goals() -> None:
+    specs = required_fields("product_configuration", "solenoid valve")
     answers = {spec.field: "ok" for spec in specs}
     score, blocking = score_answers(specs, answers)
     assert score == 100

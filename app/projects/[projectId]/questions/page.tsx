@@ -24,16 +24,22 @@ export default function QuestionsStepPage({
   params: { projectId: string };
 }) {
   const { projectId } = params;
-  const { questions, workflow, refreshQuestions, refreshProject } =
+  const { project, questions, workflow, refreshQuestions, refreshProject } =
     useJobStep("questions");
   const [submitting, setSubmitting] = useState(false);
 
   const loading = questions === undefined;
   const openQuestion = workflow.openQuestion;
   const answered = workflow.answeredQuestionCount;
-  const total = workflow.totalQuestionCount;
-  const position = Math.min(answered + 1, Math.max(total, 1));
-  const percent = total === 0 ? 0 : Math.round((answered / total) * 100);
+  const percent = project?.completionScore ?? 0;
+
+  const progressLabel = openQuestion
+    ? answered > 0
+      ? `${answered} answered · next question`
+      : "First question"
+    : answered > 0
+      ? `${answered} answered`
+      : "Questions";
 
   async function handleAnswer(answer: string) {
     if (!openQuestion) return;
@@ -54,14 +60,12 @@ export default function QuestionsStepPage({
     <div className="mx-auto max-w-3xl space-y-4">
       <div>
         <div className="flex items-baseline justify-between gap-3">
-          <p className="label-caps">
-            {total > 0
-              ? `Question ${position} of ${total}`
-              : "Questions"}
-          </p>
-          <p className="num font-mono text-[11px] text-faint">
-            {answered} answered
-          </p>
+          <p className="label-caps">{progressLabel}</p>
+          {openQuestion && (
+            <p className="font-mono text-[11px] text-faint">
+              More may follow from your sources
+            </p>
+          )}
         </div>
         <Progress
           value={percent}
@@ -77,14 +81,15 @@ export default function QuestionsStepPage({
       {!loading && openQuestion && (
         <>
           <QuestionCard
+            key={openQuestion.id}
             question={openQuestion}
             onAnswer={handleAnswer}
             submitting={submitting}
           />
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] text-muted">
-              Answers come from built-in rules, not a model. Each one decides
-              what gets asked next.
+              Questions adapt to your uploads and goal — one at a time, as many
+              as needed to close gaps.
             </p>
             <Link href={stepHref(projectId, "evidence")}>
               <Button variant="secondary" size="sm">
@@ -101,14 +106,14 @@ export default function QuestionsStepPage({
             <EmptyState
               icon={CheckCircle2}
               title={
-                total === 0
+                answered === 0
                   ? "No questions for this job"
                   : "Nothing left to ask"
               }
               description={
-                total === 0
-                  ? "The rules found nothing that needs your input for this work type and deliverable. Move on to evidence."
-                  : "Every required field has been asked. Your answers are kept in the context menu, top right."
+                answered === 0
+                  ? "Nothing needs your input for this work type and deliverable. Move on to evidence."
+                  : "Every gap we could ask about is answered. Your history is in the context menu, top right."
               }
             />
           </Card>

@@ -22,7 +22,7 @@ export function stepFromPathname(pathname: string): StepId {
 export function JobShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const currentStep = stepFromPathname(pathname ?? "");
-  const { project, questions, loading, error, workflowFor } = useJob();
+  const { project, questions, attributes, loading, error, workflowFor } = useJob();
   const workflow = workflowFor(currentStep);
 
   if (loading && !project) {
@@ -47,6 +47,7 @@ export function JobShell({ children }: { children: React.ReactNode }) {
       <JobHeader
         project={project}
         questions={questions}
+        attributes={attributes}
         steps={workflow.steps}
         currentStep={currentStep}
         latestOutput={workflow.latestOutput}

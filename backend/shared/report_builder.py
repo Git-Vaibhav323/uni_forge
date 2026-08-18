@@ -36,8 +36,10 @@ def _label(name: str) -> str:
 
 def _field_line(field: RenderField) -> str:
     value = field.display_value()
-    source = "; ".join(field.citations) if field.citations else "user answer"
-    return f"**{_label(field.name)}**: {value} ({source}, {field.confidence:.0%} confidence)"
+    if field.citations:
+        source = "; ".join(field.citations)
+        return f"**{_label(field.name)}**: {value} [Source: {source}]"
+    return f"**{_label(field.name)}**: {value} (no citation on record)"
 
 
 def _gap_line(field: RenderField) -> str:
@@ -60,8 +62,7 @@ def _pick(fields: list[RenderField], *names: str) -> list[RenderField]:
 
 
 def _identity_summary(ctx: RenderContext) -> str:
-    hits = _pick(
-        ctx.established,
+    identity_names = (
         "manufacturer",
         "manufacturer_name",
         "model",
@@ -69,10 +70,18 @@ def _identity_summary(ctx: RenderContext) -> str:
         "existing_part_number",
         "description",
     )
-    if not hits:
-        return "No product identity fields are fully sourced on this job."
-    parts = [field.display_value() for field in hits]
-    return " / ".join(parts)
+    hits = _pick(ctx.established, *identity_names)
+    if hits:
+        return " / ".join(field.display_value() for field in hits)
+
+    missing = _pick(ctx.withheld, *identity_names)
+    missing_labels = [_label(field.name) for field in missing if field.status == "missing"]
+    if missing_labels:
+        joined = ", ".join(missing_labels[:4])
+        suffix = "…" if len(missing_labels) > 4 else ""
+        return f"{joined}{suffix} not yet sourced"
+
+    return "no product identity fields fully sourced yet"
 
 
 def _replacement_narrative(ctx: RenderContext) -> ReportNarrative:
@@ -84,23 +93,77 @@ def _replacement_narrative(ctx: RenderContext) -> ReportNarrative:
         (field for field in ctx.established + ctx.withheld if field.name == "reason_for_replacement"),
         None,
     )
+    replacement_name = next(
+        (
+            field
+            for field in ctx.established + ctx.withheld
+            if field.name == "replacement_product_name"
+        ),
+        None,
+    )
+    replacement_mpn = next(
+        (
+            field
+            for field in ctx.established + ctx.withheld
+            if field.name == "replacement_product_part_number"
+        ),
+        None,
+    )
+    replacement_mfr = next(
+        (
+            field
+            for field in ctx.established + ctx.withheld
+            if field.name == "replacement_product_manufacturer"
+        ),
+        None,
+    )
     existing_text = existing.display_value() if existing and existing.value else "not recorded"
     reason_text = reason.value if reason and reason.value else "not recorded"
 
     sourced = len(ctx.established)
     gaps = len(ctx.withheld)
-    failed_checks = [finding for finding in ctx.findings if finding.status not in {"pass", "unknown"}]
 
-    executive = (
-        f"This replacement assessment covers **{ctx.project_name}** ({ctx.category}). "
-        f"The installed item is recorded as **{existing_text}**. "
-        f"Stated driver: {reason_text}. "
-        f"{sourced} field(s) are sourced on the record; {gaps} remain unresolved."
-    )
+    if ctx.catalog_products:
+        product_lines = []
+        for product in ctx.catalog_products:
+            url = f" [Source: {product.mfr_url}]" if product.mfr_url else ""
+            product_lines.append(
+                f"**{product.part_number}** — {product.manufacturer} / {product.brand}: "
+                f"{product.description} ({product.coverage} catalog coverage){url}"
+            )
+        executive = (
+            f"Replacement product record for **{ctx.project_name}** ({ctx.category}). "
+            f"Installed baseline: **{existing_text}**. Driver: {reason_text}. "
+            f"{len(ctx.catalog_products)} substitute candidate(s) enriched to the "
+            f"252-column delivery format."
+        )
+    else:
+        product_lines = []
+        executive = (
+            f"This replacement assessment covers **{ctx.project_name}** ({ctx.category}). "
+            f"The installed item is recorded as **{existing_text}**. "
+            f"Stated driver: {reason_text}. "
+            f"{sourced} field(s) are sourced on the record; {gaps} remain unresolved."
+        )
+
+    failed_checks = [finding for finding in ctx.findings if finding.status not in {"pass", "unknown"}]
     if failed_checks:
         executive += f" {len(failed_checks)} compatibility check(s) did not pass."
 
     sections: list[ReportSection] = []
+
+    if ctx.catalog_products:
+        sections.append(
+            ReportSection(
+                title="Recommended replacement products",
+                paragraphs=(
+                    "Concrete catalog records selected from requirements and enriched "
+                    "with manufacturer URLs, attributes, and descriptions. "
+                    "See the delivery_format CSV for the full 252-column export.",
+                ),
+                bullets=tuple(product_lines),
+            )
+        )
 
     if ctx.established:
         sections.append(
@@ -118,17 +181,27 @@ def _replacement_narrative(ctx: RenderContext) -> ReportNarrative:
         ReportSection(
             title="Replacement scope",
             paragraphs=(
-                f"**Part targeted:** {existing_text}",
+                f"**Incumbent:** {existing_text}",
                 f"**Why replacement is needed:** {reason_text}",
-                (
-                    "A catalog substitute must match or exceed every sourced rating "
-                    "below and close every gap before the package can be quoted."
+                *(
+                    [
+                        f"**Recommended replacement:** {replacement_name.display_value() if replacement_name and replacement_name.value else ctx.catalog_products[0].brand}",
+                        f"**Manufacturer:** {replacement_mfr.display_value() if replacement_mfr and replacement_mfr.value else ctx.catalog_products[0].manufacturer}",
+                        f"**Part number:** {replacement_mpn.display_value() if replacement_mpn and replacement_mpn.value else ctx.catalog_products[0].part_number}",
+                    ]
+                    if ctx.catalog_products
+                    else [
+                        (
+                            "A catalog substitute must match or exceed every sourced rating "
+                            "below and close every gap before the package can be quoted."
+                        ),
+                    ]
                 ),
             ),
         )
     )
 
-    if ctx.withheld:
+    if ctx.withheld and not ctx.catalog_products:
         sections.append(
             ReportSection(
                 title="Gaps blocking substitute selection",
@@ -137,6 +210,17 @@ def _replacement_narrative(ctx: RenderContext) -> ReportNarrative:
                     "They must be resolved before naming a replacement part number.",
                 ),
                 bullets=tuple(_gap_line(field) for field in ctx.withheld),
+            )
+        )
+    elif ctx.withheld and ctx.catalog_products:
+        sections.append(
+            ReportSection(
+                title="Remaining requirements (catalog record still generated)",
+                paragraphs=(
+                    "The delivery CSV contains enriched replacement product records. "
+                    "These requirement fields were not duplicated as product identity rows.",
+                ),
+                bullets=tuple(_gap_line(field) for field in ctx.withheld[:8]),
             )
         )
 
@@ -154,10 +238,13 @@ def _replacement_narrative(ctx: RenderContext) -> ReportNarrative:
 
 def _datasheet_narrative(ctx: RenderContext) -> ReportNarrative:
     identity = _identity_summary(ctx)
+    sourced = len(ctx.established)
+    gaps = len(ctx.withheld)
     executive = (
         f"Product datasheet for **{ctx.project_name}** ({ctx.category}). "
         f"Identity on record: {identity}. "
-        f"{len(ctx.established)} specification(s) sourced; {len(ctx.withheld)} gap(s) documented."
+        f"{sourced} specification{'s' if sourced != 1 else ''} sourced; "
+        f"{gaps} gap{'s' if gaps != 1 else ''} documented."
     )
     sections: list[ReportSection] = []
 

@@ -35,27 +35,21 @@ def test_question_answers_appear_on_evidence_tab(
 ) -> None:
     project_id = _seed_replacement(db_session)
 
-    first = question_client.get(f"/api/projects/{project_id}/questions").json()
-    open_q = next(q for q in first if q["status"] == "open")
+    body = question_client.get(f"/api/projects/{project_id}/questions").json()
+    open_q = next(q for q in body if q["status"] == "open")
+    answer = "legacy frontend stack"
     question_client.post(
         f"/api/projects/{project_id}/questions/{open_q['id']}/answer",
-        json={"answer": "legacy frontend stack"},
-    )
-    second = question_client.get(f"/api/projects/{project_id}/questions").json()
-    open_q2 = next(q for q in second if q["status"] == "open")
-    question_client.post(
-        f"/api/projects/{project_id}/questions/{open_q2['id']}/answer",
-        json={"answer": "needs better UX"},
+        json={"answer": answer},
     )
 
     attrs = evidence_client.get(f"/api/projects/{project_id}/attributes").json()
     by_name = {a["name"]: a for a in attrs}
-    assert set(by_name) == {"existing_part_number", "reason_for_replacement"}
-    assert by_name["existing_part_number"]["rawValue"] == "legacy frontend stack"
-    assert by_name["existing_part_number"]["status"] == "verified"
-    assert by_name["reason_for_replacement"]["rawValue"] == "needs better UX"
-    assert by_name["existing_part_number"]["confidence"] == 1.0
-    assert len(by_name["existing_part_number"]["evidence"]) >= 1
+    assert set(by_name) == {open_q["field"]}
+    assert by_name[open_q["field"]]["rawValue"] == answer
+    assert by_name[open_q["field"]]["status"] == "verified"
+    assert by_name[open_q["field"]]["confidence"] == 1.0
+    assert len(by_name[open_q["field"]]["evidence"]) >= 1
 
 
 def test_rescan_preserves_user_answers(
@@ -73,7 +67,7 @@ def test_rescan_preserves_user_answers(
 
     evidence_client.post(f"/api/projects/{project_id}/attributes/extract")
     attrs = evidence_client.get(f"/api/projects/{project_id}/attributes").json()
-    part = next(a for a in attrs if a["name"] == "existing_part_number")
+    part = next(a for a in attrs if a["name"] == open_q["field"])
     assert part["rawValue"] == "frontend module"
     assert part["status"] == "verified"
 
@@ -119,7 +113,14 @@ def test_stale_attributes_pruned_on_sync(
     )
     db_session.commit()
 
+    project = db_session.get(ProjectRow, project_id)
+    assert project is not None
+    from shared.record_sync import sync_record_from_questions
+
+    sync_record_from_questions(db_session, project)
+    db_session.commit()
+
     attrs = evidence_client.get(f"/api/projects/{project_id}/attributes").json()
     names = {a["name"] for a in attrs}
     assert "manufacturer" not in names
-    assert names == {"existing_part_number", "reason_for_replacement"}
+    assert names == set()

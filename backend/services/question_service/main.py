@@ -22,8 +22,10 @@ app.include_router(questions.router)
 
 @app.get("/health", tags=["meta"])
 def health() -> dict:
+    llm = settings.llm_provider not in ("", "off", "none") and bool(settings.llm_api_key)
     return {
         "status": "ok",
         "service": "question-service",
-        "questionEngine": "rules",
+        "questionEngine": "adaptive" if llm else "adaptive+rules",
+        "llm": settings.llm_provider if llm else "off",
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HelpCircle } from "lucide-react";
 import type { Question } from "@/lib/types";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +25,11 @@ export function QuestionCard({
 }) {
   const [selected, setSelected] = useState<string>("");
   const [text, setText] = useState("");
+
+  useEffect(() => {
+    setSelected("");
+    setText("");
+  }, [question.id]);
 
   const answer = question.inputType === "text" || question.inputType === "number" ? text : selected;
 

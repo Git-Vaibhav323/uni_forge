@@ -17,6 +17,18 @@ from shared.risk import HIGH_RISK_FIELDS  # noqa: F401  (re-exported for callers
 
 USER_ANSWER_DOC_ID = "user-answer"
 USER_ANSWER_DOC_NAME = "User answer (Questions tab)"
+REPLACEMENT_CATALOG_DOC_PREFIX = "doc-replacement-"
+REPLACEMENT_FULFILLMENT_FIELDS = frozenset(
+    {
+        "replacement_product_name",
+        "replacement_product_part_number",
+        "replacement_product_manufacturer",
+        "manufacturer",
+        "manufacturer_name",
+        "model",
+        "existing_part_number",
+    }
+)
 
 
 def _attr_id() -> str:
@@ -42,6 +54,7 @@ class _Record:
     """
 
     ctx: JobContext
+    ctx_question_rows: list[QuestionRow] = dataclass_field(default_factory=list)
     attrs: dict[str, AttributeRow] = dataclass_field(default_factory=dict)
     user_evidence: dict[str, AttributeEvidenceRow] = dataclass_field(default_factory=dict)
 
@@ -66,6 +79,7 @@ def _load_record(
 
     return _Record(
         ctx=build_job_context(db, project, question_rows, attributes=attributes),
+        ctx_question_rows=question_rows,
         attrs={attr.name: attr for attr in attributes},
         user_evidence=user_evidence,
     )
@@ -88,7 +102,7 @@ def _new_attribute(project_id: str, field: str, now: datetime) -> AttributeRow:
 
 def _prune(db: Session, record: _Record) -> bool:
     """Drop attribute rows that no longer belong to this job's evidence field set."""
-    allowed = allowed_evidence_fields(record.ctx)
+    allowed = allowed_evidence_fields(record.ctx, record.ctx_question_rows)
     changed = False
     for name, attr in list(record.attrs.items()):
         if name in allowed:
@@ -106,7 +120,7 @@ def _prune(db: Session, record: _Record) -> bool:
 
 def _ensure_schema(db: Session, project: ProjectRow, record: _Record, now: datetime) -> bool:
     """Create attribute rows for every field shown on Evidence for this job."""
-    wanted = {spec.field for spec in active_specs(record.ctx)}
+    wanted = {spec.field for spec in active_specs(record.ctx, record.ctx_question_rows)}
     if record.ctx.goal in DOCUMENT_EXTRACT_GOALS:
         wanted |= {spec.field for spec in COMMON}
 
@@ -119,6 +133,15 @@ def _ensure_schema(db: Session, project: ProjectRow, record: _Record, now: datet
     return changed
 
 
+def _has_replacement_fulfillment_evidence(attr: AttributeRow) -> bool:
+    for evidence in attr.evidence_rows:
+        if evidence.document_id.startswith(REPLACEMENT_CATALOG_DOC_PREFIX):
+            return True
+        if evidence.document_name == "Replacement candidate catalog":
+            return True
+    return False
+
+
 def _apply_answers(
     db: Session,
     project: ProjectRow,
@@ -127,7 +150,7 @@ def _apply_answers(
     now: datetime,
 ) -> bool:
     """Promote satisfied question answers onto the Evidence record."""
-    allowed = question_field_names(record.ctx)
+    allowed = question_field_names(record.ctx, record.ctx_question_rows)
     changed = False
 
     for question in question_rows:
@@ -137,6 +160,12 @@ def _apply_answers(
             continue
 
         attr = record.attrs.get(question.field)
+        if (
+            attr is not None
+            and question.field in REPLACEMENT_FULFILLMENT_FIELDS
+            and _has_replacement_fulfillment_evidence(attr)
+        ):
+            continue
         if attr is None:
             attr = _new_attribute(project.id, question.field, now)
             db.add(attr)

@@ -1,11 +1,10 @@
-"""Central field registry (layer 1) — single source for completeness + evidence."""
+"""Central field registry — dynamic fields from adaptive questions + rules fallback."""
 
 from __future__ import annotations
 
 from shared.completeness import GOAL_FIELDS, RequiredField, _select
 from shared.conditional_rules import CONDITIONAL_RULES
 
-# Fields only required when conditional rules fire (not in base goal/common lists).
 EXTRA_FIELDS: dict[str, RequiredField] = {
     "hazardous_area_class": _select(
         "hazardous_area_class",
@@ -40,6 +39,45 @@ EXTRA_FIELDS: dict[str, RequiredField] = {
         "No — external force",
         "Not applicable",
     ),
+    "site_access_requirements": RequiredField(
+        field="site_access_requirements",
+        text="What site access, permits, or shutdown windows apply?",
+        why_asked="Field installs fail when access constraints are discovered late.",
+        priority="high",
+    ),
+    "deployment_region": RequiredField(
+        field="deployment_region",
+        text="Which region or data residency applies for cloud deployment?",
+        why_asked="Cloud datasheets must state where the service runs.",
+        priority="high",
+    ),
+    "integration_requirements": RequiredField(
+        field="integration_requirements",
+        text="What system, protocol, or API must this integrate with?",
+        why_asked="Interface specs cannot be inferred from the product name alone.",
+        priority="critical",
+    ),
+    "existing_interface_detail": RequiredField(
+        field="existing_interface_detail",
+        text="Describe the existing interface that must be matched (size, thread, signal)?",
+        why_asked="Fit-up checks need the incumbent connection spelled out.",
+        priority="high",
+    ),
+    "assembly_instructions_required": _select(
+        "assembly_instructions_required",
+        "Should the output include step-by-step assembly instructions?",
+        "Customer-assembled kits need explicit build order.",
+        "high",
+        "Yes — full instructions",
+        "Yes — summary only",
+        "No — pre-assembled",
+    ),
+    "minimum_performance_target": RequiredField(
+        field="minimum_performance_target",
+        text="What minimum performance must the replacement achieve?",
+        why_asked="Upsizing and obsolescence replacements need a target duty.",
+        priority="high",
+    ),
 }
 
 
@@ -48,14 +86,28 @@ def _normalise_answer(value: str | None) -> str:
 
 
 def active_required_fields(
-    goal: str, category: str, answers: dict[str, str]
+    goal: str,
+    category: str,
+    answers: dict[str, str],
+    *,
+    asked_fields: frozenset[str] | None = None,
 ) -> list[RequiredField]:
-    """Merge base schema + category extras + conditionally activated fields."""
+    """Merge rules fallback schema + adaptive fields already asked + conditionals."""
     from shared.completeness import required_fields
 
     merged: dict[str, RequiredField] = {
         spec.field: spec for spec in required_fields(goal, category)
     }
+
+    if asked_fields:
+        for field_name in asked_fields:
+            if field_name not in merged:
+                merged[field_name] = RequiredField(
+                    field=field_name,
+                    text=field_name.replace("_", " ").capitalize(),
+                    why_asked="Needed for this job's sourced record.",
+                    priority="medium",
+                )
 
     for rule in CONDITIONAL_RULES:
         raw = answers.get(rule.when_field)

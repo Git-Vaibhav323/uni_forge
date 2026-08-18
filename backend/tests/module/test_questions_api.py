@@ -170,7 +170,7 @@ def test_evidence_prefill_skips_cited_fields(
     assert open_q["field"] not in {"manufacturer", "model"}
 
 
-def test_replacement_job_completes_after_goal_fields_only(
+def test_replacement_job_completes_after_adaptive_questions(
     question_client: TestClient, db_session: Session
 ) -> None:
     now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
@@ -190,22 +190,26 @@ def test_replacement_job_completes_after_goal_fields_only(
     db_session.add(row)
     db_session.commit()
 
-    for _ in range(5):
+    for _ in range(25):
         body = question_client.get("/api/projects/prj-repl01/questions").json()
         open_q = next((q for q in body if q["status"] == "open"), None)
         if open_q is None:
             break
-        assert open_q["field"] in {"existing_part_number", "reason_for_replacement"}
-        question_client.post(
-            f"/api/projects/prj-repl01/questions/{open_q['id']}/answer",
-            json={"answer": f"answer-{open_q['field']}"},
+        answer = (
+            "Not applicable"
+            if open_q["inputType"] == "select"
+            else f"answer-{open_q['field']}"
         )
+        response = question_client.post(
+            f"/api/projects/prj-repl01/questions/{open_q['id']}/answer",
+            json={"answer": answer},
+        )
+        assert response.status_code == 200
 
     final = question_client.get("/api/projects/prj-repl01/questions").json()
     assert not any(q["status"] == "open" for q in final)
-    fields = {q["field"] for q in final}
-    assert fields == {"existing_part_number", "reason_for_replacement"}
-    assert "model" not in fields
+    assert len(final) >= 1
+    assert "model" not in {q["field"] for q in final}
 
     db_session.expire_all()
     project = db_session.get(ProjectRow, "prj-repl01")
