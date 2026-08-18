@@ -1,0 +1,512 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  FileOutput,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
+import * as api from "@/lib/api";
+import { useJobStep } from "@/components/job/JobProvider";
+import { Card, CardBody, CardHeader } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { CompletenessGauge } from "@/components/shared/Meters";
+import { FieldStatusBadge } from "@/components/shared/StatusBadge";
+import { DownloadOutputButton } from "@/components/job/DownloadOutputButton";
+import { OutputCard } from "@/components/outputs/OutputCard";
+import {
+  buildComparison,
+  buildCompleteness,
+  buildEstablished,
+  buildEvidenceCoverage,
+  buildGapList,
+  buildReviewActivity,
+  extractExecutiveSummary,
+  outputFormatLabel,
+} from "@/lib/analytics";
+import { stepHref } from "@/lib/workflow";
+import {
+  CompletenessDonut,
+  EstablishedBar,
+  EvidenceCoverageChart,
+  ReviewActivityChart,
+} from "./Charts";
+
+/**
+ * The report hub. This is where a finished job lives — the old Outputs list
+ * is folded into it as a download action rather than being a destination.
+ *
+ * Everything on this screen is derived client-side from project, questions,
+ * attributes, reviews and outputs. No analytics endpoint is called.
+ */
+export function ReportDashboard({ projectId }: { projectId: string }) {
+  const {
+    project,
+    questions,
+    attributes,
+    reviewItems,
+    outputs,
+    workflow,
+    refreshOutputs,
+    refreshProject,
+    refreshAttributes,
+  } = useJobStep("report");
+
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string>();
+  const [summary, setSummary] = useState<string>();
+  const [summaryLoading, setSummaryLoading] = useState(false);
+
+  const output = workflow.latestOutput;
+
+  const completeness = useMemo(
+    () => buildCompleteness(attributes),
+    [attributes]
+  );
+  const established = useMemo(() => buildEstablished(attributes), [attributes]);
+  const coverage = useMemo(
+    () => buildEvidenceCoverage(project, questions),
+    [project, questions]
+  );
+  const reviewActivity = useMemo(
+    () => buildReviewActivity(reviewItems),
+    [reviewItems]
+  );
+  const gaps = useMemo(
+    () => buildGapList(attributes, questions),
+    [attributes, questions]
+  );
+  const comparison = useMemo(
+    () => buildComparison(attributes, questions),
+    [attributes, questions]
+  );
+
+  // Pull the narrative out of the generated file rather than restating it.
+  useEffect(() => {
+    let cancelled = false;
+    if (!output?.downloadUrl) {
+      setSummary(undefined);
+      return;
+    }
+    setSummaryLoading(true);
+    api
+      .fetchOutputPreview(output)
+      .then((body) => {
+        if (!cancelled) setSummary(extractExecutiveSummary(body.content));
+      })
+      .catch(() => {
+        if (!cancelled) setSummary(undefined);
+      })
+      .finally(() => {
+        if (!cancelled) setSummaryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [output]);
+
+  async function handleGenerate() {
+    if (!project) return;
+    setGenerating(true);
+    setGenerateError(undefined);
+    try {
+      await api.generateOutput(projectId, project.goal);
+      refreshOutputs();
+      refreshProject();
+      refreshAttributes();
+    } catch (err) {
+      setGenerateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  if (!project) return null;
+
+  const blocked = workflow.needsReview;
+  const showComparison = comparison.length > 0;
+
+  return (
+    <div className="space-y-4">
+      {blocked && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-conflict/40 bg-conflict-soft/50 px-4 py-3">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert size={16} className="mt-0.5 shrink-0 text-conflict" />
+            <div>
+              <p className="text-[13px] font-medium text-ink">
+                Needs review — {workflow.pendingReviewCount} field
+                {workflow.pendingReviewCount === 1 ? "" : "s"} held
+              </p>
+              <p className="mt-0.5 text-[12px] text-muted">
+                Held values are excluded from the report until you decide. The
+                desk will not guess them.
+              </p>
+            </div>
+          </div>
+          <Link href={stepHref(projectId, "review")}>
+            <Button variant="secondary" size="sm">
+              Open review <ArrowRight size={13} />
+            </Button>
+          </Link>
+        </div>
+      )}
+
+      {/* Executive summary + actions */}
+      <Card>
+        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium">Executive summary</p>
+            <p className="mt-0.5 text-[12px] text-muted">
+              {output
+                ? `${outputFormatLabel(output.filename)} · ${output.filename}`
+                : "Nothing has been printed for this job yet."}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant={output ? "secondary" : "primary"}
+              size="sm"
+              disabled={generating || blocked}
+              onClick={handleGenerate}
+            >
+              {output ? <RefreshCw size={13} /> : <FileOutput size={13} />}
+              {generating
+                ? "Printing…"
+                : output
+                ? "Print again"
+                : "Print report"}
+            </Button>
+            <DownloadOutputButton output={output} />
+          </div>
+        </CardHeader>
+        <CardBody>
+          {blocked && (
+            <p className="mb-2 text-[12px] text-review">
+              Printing is disabled while holds are open.
+            </p>
+          )}
+          {generateError && (
+            <p className="mb-2 text-[13px] text-conflict">
+              Could not print. {generateError}
+            </p>
+          )}
+
+          {!output && !generateError && (
+            <p className="text-[13px] text-muted">
+              Print the package when you are ready. It is built only from values
+              that are both publishable and cited — anything else is written up
+              as a gap instead of being invented.
+            </p>
+          )}
+
+          {output && summaryLoading && (
+            <p className="font-mono text-[11px] text-faint">
+              Reading the report…
+            </p>
+          )}
+
+          {output && !summaryLoading && summary && (
+            <p className="max-w-3xl whitespace-pre-line text-[13px] leading-relaxed text-ink">
+              {summary}
+            </p>
+          )}
+
+          {output && !summaryLoading && !summary && (
+            <p className="text-[13px] text-muted">
+              The report is ready to download. A preview is not available for
+              this artifact.
+            </p>
+          )}
+
+          {output?.qaNotes && output.qaNotes.length > 0 && (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="label-caps mb-1.5">QA notes</p>
+              <ul className="space-y-1">
+                {output.qaNotes.map((note, i) => (
+                  <li
+                    key={i}
+                    className="flex items-start gap-1.5 text-[12px] text-muted"
+                  >
+                    <AlertTriangle
+                      size={12}
+                      className={
+                        output.status === "qa_failed"
+                          ? "mt-0.5 shrink-0 text-conflict"
+                          : "mt-0.5 shrink-0 text-review"
+                      }
+                    />
+                    {note}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* Headline numbers */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card>
+          <CardBody className="flex items-center gap-3">
+            <CompletenessGauge value={project.completionScore} />
+            <div>
+              <p className="text-[13px] font-medium">Cited</p>
+              <p className="text-[12px] text-muted">
+                {completeness.cited} of {completeness.total} fields
+              </p>
+            </div>
+          </CardBody>
+        </Card>
+        <StatCard
+          label="Established"
+          value={String(established.established)}
+          hint="status + citation"
+        />
+        <StatCard
+          label="Gaps & withheld"
+          value={String(completeness.gaps + completeness.withheld)}
+          hint="excluded from the report"
+          tone={completeness.gaps + completeness.withheld > 0 ? "review" : undefined}
+        />
+        <StatCard
+          label="Open holds"
+          value={String(workflow.pendingReviewCount)}
+          hint="waiting on a person"
+          tone={workflow.pendingReviewCount > 0 ? "conflict" : undefined}
+        />
+      </div>
+
+      {/* Charts */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard title="Completeness">
+          {completeness.total > 0 ? (
+            <CompletenessDonut data={completeness} />
+          ) : (
+            <EmptyState
+              icon={FileOutput}
+              title="No fields on the record"
+              description="Add a datasheet or a web source on the Evidence step, then re-scan."
+            />
+          )}
+        </ChartCard>
+
+        <ChartCard title="Established vs not established">
+          {completeness.total > 0 ? (
+            <EstablishedBar data={established} />
+          ) : (
+            <EmptyState
+              icon={FileOutput}
+              title="Nothing to compare yet"
+              description="Fields appear here once sources have been read."
+            />
+          )}
+        </ChartCard>
+
+        <ChartCard title="Evidence coverage">
+          {coverage.length > 0 ? (
+            <EvidenceCoverageChart data={coverage} />
+          ) : (
+            <EmptyState
+              icon={FileOutput}
+              title="No sources yet"
+              description="Uploads, web pages and your own answers all count here."
+            />
+          )}
+        </ChartCard>
+
+        {reviewActivity.length > 0 && (
+          <ChartCard title="Review activity">
+            <ReviewActivityChart data={reviewActivity} />
+          </ChartCard>
+        )}
+      </div>
+
+      {/* New vs old — upgrade / replacement jobs only */}
+      {showComparison && (
+        <Card>
+          <CardHeader>
+            <p className="text-[13px] font-medium">New vs old</p>
+            <p className="mt-0.5 text-[12px] text-muted">
+              What is installed today against what this job sourced. Rows only
+              appear when both sides have a value.
+            </p>
+          </CardHeader>
+          <CardBody className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-line">
+                    <th className="label-caps px-4 py-2 font-normal">Field</th>
+                    <th className="label-caps px-4 py-2 font-normal">
+                      Existing
+                    </th>
+                    <th className="label-caps px-4 py-2 font-normal">
+                      Sourced now
+                    </th>
+                    <th className="label-caps px-4 py-2 font-normal">Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.map((row) => (
+                    <tr
+                      key={row.field}
+                      className="border-b border-line last:border-b-0"
+                    >
+                      <td className="px-4 py-2.5 font-medium capitalize">
+                        {row.field.replace(/_/g, " ")}
+                      </td>
+                      <td className="num px-4 py-2.5 font-mono text-muted">
+                        {row.previous}
+                      </td>
+                      <td className="num px-4 py-2.5 font-mono">
+                        {row.current}
+                        {!row.currentCited && (
+                          <span className="ml-1.5 font-sans text-[11px] text-review">
+                            uncited
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span
+                          className={
+                            row.changed
+                              ? "font-mono text-[11px] uppercase text-accent"
+                              : "font-mono text-[11px] uppercase text-faint"
+                          }
+                        >
+                          {row.changed ? "changed" : "same"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      {/* Gaps */}
+      <Card>
+        <CardHeader>
+          <p className="text-[13px] font-medium">
+            Gaps and withheld fields ({gaps.length})
+          </p>
+          <p className="mt-0.5 text-[12px] text-muted">
+            These print as &ldquo;not established&rdquo;. Close one by answering
+            a question or by adding a source that says it out loud.
+          </p>
+        </CardHeader>
+        <CardBody className="p-0">
+          {gaps.length === 0 ? (
+            <EmptyState
+              icon={FileOutput}
+              title="No gaps on the record"
+              description="Every field carries a value and a source."
+            />
+          ) : (
+            <ul className="divide-y divide-line">
+              {gaps.map((gap) => (
+                <li
+                  key={gap.field}
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-medium capitalize">
+                      {gap.field.replace(/_/g, " ")}
+                    </p>
+                    <p className="text-[12px] text-muted">{gap.reason}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <FieldStatusBadge status={gap.status} />
+                    <Link
+                      href={stepHref(
+                        projectId,
+                        gap.remedy === "question" ? "questions" : "evidence"
+                      )}
+                      className="text-[12px] text-accent underline-offset-2 hover:underline"
+                    >
+                      {gap.remedy === "question"
+                        ? "Back to questions"
+                        : "Add evidence"}
+                    </Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* Other artifacts */}
+      {(outputs?.length ?? 0) > 1 && (
+        <Card>
+          <CardHeader>
+            <p className="text-[13px] font-medium">Earlier prints</p>
+          </CardHeader>
+          <CardBody className="space-y-2.5">
+            {outputs
+              ?.filter((artifact) => artifact.id !== output?.id)
+              .map((artifact) => (
+                <OutputCard key={artifact.id} output={artifact} />
+              ))}
+          </CardBody>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function ChartCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <p className="text-[13px] font-medium">{title}</p>
+      </CardHeader>
+      <CardBody>{children}</CardBody>
+    </Card>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "review" | "conflict";
+}) {
+  return (
+    <Card>
+      <CardBody>
+        <p className="label-caps">{label}</p>
+        <p
+          className={
+            "num mt-1 font-mono text-[22px] font-semibold " +
+            (tone === "conflict"
+              ? "text-conflict"
+              : tone === "review"
+              ? "text-review"
+              : "text-ink")
+          }
+        >
+          {value}
+        </p>
+        <p className="mt-0.5 text-[12px] text-muted">{hint}</p>
+      </CardBody>
+    </Card>
+  );
+}
