@@ -236,3 +236,87 @@ export interface OutputArtifact {
   downloadUrl?: string;
   sizeBytes?: number;
 }
+
+// ---------------------------------------------------------------------------
+// Catalog enrichment (Unilog delivery format)
+// ---------------------------------------------------------------------------
+// Mirror of the Catalog* models in backend/shared/schemas.py. Change one,
+// change the other — see context.md → "Data contract".
+
+/** The output type that renders the 252-column delivery CSV. */
+export const DELIVERY_FORMAT_OUTPUT = "delivery_format";
+
+export type CatalogLineStatus =
+  | "enriched"
+  | "partial"
+  | "needs_review"
+  | "unclassified";
+
+/** Where one delivered column's value came from. */
+export interface CatalogCellSource {
+  source: string;
+  confidence: number;
+}
+
+/**
+ * One feed row and the delivery row built from it.
+ *
+ * `values` is the full 252-column payload; `withheld` explains every column
+ * deliberately left blank. The UI must render both — a blank with a reason and
+ * a blank from a failure look identical without it.
+ */
+export interface CatalogLine {
+  id: string;
+  projectId: string;
+  documentId: string;
+  rowIndex: number;
+
+  mfgPartNum: string;
+  partDesc: string;
+  partManuf: string;
+
+  dept?: string | null;
+  className?: string | null;
+  fine?: string | null;
+  classpath?: string | null;
+  manufacturerName?: string | null;
+  brandName?: string | null;
+
+  status: CatalogLineStatus;
+  /** Share of the 252 columns carrying a value, 0–1. */
+  coverage: number;
+
+  values: Record<string, string>;
+  provenance: Record<string, CatalogCellSource>;
+  withheld: Record<string, string>;
+  notes: string[];
+}
+
+export interface CatalogSummary {
+  projectId: string;
+  total: number;
+  enriched: number;
+  partial: number;
+  needsReview: number;
+  unclassified: number;
+  classified: number;
+  manufacturerResolved: number;
+  brandResolved: number;
+  meanCoverage: number;
+  columnCount: number;
+}
+
+export interface CatalogPage {
+  summary: CatalogSummary;
+  lines: CatalogLine[];
+  offset: number;
+  limit: number;
+  total: number;
+}
+
+export const CATALOG_STATUS_LABELS: Record<CatalogLineStatus, string> = {
+  enriched: "Enriched",
+  partial: "Partial",
+  needs_review: "Needs review",
+  unclassified: "Unclassified",
+};

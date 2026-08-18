@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from shared.catalog_parser import CatalogPart
+from shared.vocab.manufacturers import brand_from_description
 
 COMPLETE = "complete"
 PARTIAL = "partial"
@@ -13,31 +14,6 @@ BRAND_GAP = "brand_gap"
 CONFLICT = "conflict"
 MANUFACTURER_ONLY = "manufacturer_only"
 NEEDS_REVIEW = "needs_review"
-
-# Leading tokens in Part_Desc that often indicate brand when columns are empty.
-_DESC_BRAND_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\b3M\b", re.I), "3M"),
-    (re.compile(r"\bDiablo\b", re.I), "Diablo"),
-    (re.compile(r"\bMilw(?:aukee)?\b", re.I), "Milwaukee"),
-    (re.compile(r"\bTREX\b", re.I), "TREX"),
-    (re.compile(r"\bTIMBERTECH\b", re.I), "TIMBERTECH"),
-    (re.compile(r"\bJAMESHARDIE\b", re.I), "JAMES HARDIE"),
-    (re.compile(r"\bLP SMARTSIDE\b", re.I), "LP SMARTSIDE"),
-    (re.compile(r"\bDEWALT\b", re.I), "DEWALT"),
-    (re.compile(r"\bMakita\b", re.I), "Makita"),
-    (re.compile(r"\bKichler\b", re.I), "Kichler"),
-    (re.compile(r"\bSatco\b", re.I), "Satco"),
-    (re.compile(r"\bPhilips\b", re.I), "Philips"),
-    (re.compile(r"\bFeit\b", re.I), "Feit Electric"),
-    (re.compile(r"\bHunter\b", re.I), "Hunter"),
-    (re.compile(r"\bGE\b", re.I), "GE"),
-    (re.compile(r"\bKitchen Aid\b", re.I), "KitchenAid"),
-    (re.compile(r"\bSpeed Queen\b", re.I), "Speed Queen"),
-    (re.compile(r"\bVelux\b", re.I), "Velux"),
-    (re.compile(r"\bPROVIA\b", re.I), "ProVia"),
-    (re.compile(r"\bUnited Window\b", re.I), "United Window & Door"),
-)
-
 
 @dataclass(frozen=True)
 class BrandFinding:
@@ -98,13 +74,13 @@ def _brands_agree(brands: dict[str, str]) -> bool:
 
 
 def _hint_from_description(part: CatalogPart) -> str | None:
-    desc = part.part_desc
-    if not desc:
-        return None
-    for pattern, label in _DESC_BRAND_PATTERNS:
-        if pattern.search(desc):
-            return label
-    return None
+    """Brand named inside Part_Desc, per the one canonical brand list.
+
+    The patterns live in `shared/vocab/manufacturers.py` so the evaluator and
+    the enrichment pipeline cannot drift apart — a brand only one of them knows
+    about is a mismatch neither would report.
+    """
+    return brand_from_description(part.part_desc)
 
 
 def evaluate_part(part: CatalogPart) -> PartEvaluation:

@@ -43,7 +43,9 @@ def test_evaluate_part_detects_brand_gap_with_desc_hint() -> None:
     row = next(p for p in parts if p.mfg_part_num == "3MABR-7100075678")
     ev = evaluate_part(row)
     assert ev.status in {BRAND_GAP, MANUFACTURER_ONLY}
-    assert ev.recommended_brand == "3M"
+    # Hints come from the approved brand list now, so they carry the legal
+    # symbol — the delivery format wants `3M™`, not `3M`.
+    assert ev.recommended_brand == "3M™"
     assert any(f.rule == "desc_brand_hint" for f in ev.findings)
 
 

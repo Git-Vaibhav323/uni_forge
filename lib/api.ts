@@ -1,5 +1,7 @@
 import type {
   Attribute,
+  CatalogPage,
+  CatalogSummary,
   OutputArtifact,
   Project,
   ProjectGoal,
@@ -9,6 +11,7 @@ import type {
 } from "./types";
 import {
   mockAttributes,
+  mockCatalogPage,
   mockOutputs,
   mockProjects,
   mockQuestions,
@@ -521,6 +524,55 @@ export async function generateOutput(
   return http<OutputArtifact>(`/api/projects/${projectId}/outputs`, {
     method: "POST",
     body: JSON.stringify({ type }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Catalog enrichment (delivery format)
+// ---------------------------------------------------------------------------
+
+/**
+ * One page of enriched catalog rows. Paged deliberately — a feed is a thousand
+ * rows of 252 columns and the whole thing in one response helps nobody.
+ */
+export async function listCatalogLines(
+  projectId: string,
+  options: { offset?: number; limit?: number; status?: string } = {}
+): Promise<CatalogPage> {
+  const { offset = 0, limit = 50, status } = options;
+  if (USE_MOCK) {
+    await simulateLatency();
+    const all = mockCatalogPage.lines;
+    const filtered = status ? all.filter((line) => line.status === status) : all;
+    return {
+      ...mockCatalogPage,
+      lines: filtered.slice(offset, offset + limit),
+      offset,
+      limit,
+      total: filtered.length,
+    };
+  }
+
+  const params = new URLSearchParams({
+    offset: String(offset),
+    limit: String(limit),
+  });
+  if (status) params.set("status", status);
+  const path = `/api/projects/${projectId}/catalog/lines?${params}`;
+  return cachedGet(`GET:${path}`, () => http<CatalogPage>(path), HEAVY_READ_TTL);
+}
+
+/** Re-run classification, extraction and description building over the feed. */
+export async function enrichCatalog(projectId: string): Promise<CatalogSummary> {
+  if (USE_MOCK) {
+    await simulateLatency(900);
+    return mockCatalogPage.summary;
+  }
+  // Enrichment rewrites every line, so no cached page survives it.
+  invalidateApi(`GET:/api/projects/${projectId}/catalog/lines`);
+  invalidateApi(`GET:/api/projects/${projectId}`);
+  return http<CatalogSummary>(`/api/projects/${projectId}/catalog/enrich`, {
+    method: "POST",
   });
 }
 

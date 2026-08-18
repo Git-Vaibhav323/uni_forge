@@ -48,7 +48,8 @@ forgedata/
 │   ├── page.tsx              dashboard (project list)
 │   ├── projects/new/         create-project flow (goal, identity, upload)
 │   ├── projects/[projectId]/ project workspace
-│   │   ├── layout.tsx        header + tab nav (Overview/Evidence/Questions/Review/Outputs)
+│   │   ├── layout.tsx        header + stepper (Setup→Questions→Evidence→[Catalog]→[Review]→Report)
+│   │   ├── catalog/          delivery-format rows, coverage, CSV export
 │   │   ├── page.tsx          Overview (next step, docs, at-a-glance)
 │   │   ├── evidence/         attribute table + evidence panel
 │   │   ├── questions/        completeness Q&A loop
@@ -64,6 +65,7 @@ forgedata/
 │   ├── questions/            QuestionCard, QuestionHistory
 │   ├── review/               ReviewItemCard
 │   └── outputs/              OutputCard
+│   ├── catalog/              CatalogTable, CatalogSummaryBar, CatalogRowDetail
 ├── hooks/useProjectData.ts   data-fetching hooks (project, attributes, etc.)
 ├── lib/
 │   ├── types.ts              ⭐ CANONICAL SCHEMA — the locked wire shape
@@ -81,10 +83,15 @@ forgedata/
 │   │   ├── relationship_service/ :8006 variants, compatibility, BOM (internal)
 │   │   ├── vision_service/   :8007 nameplate OCR inspection (internal)
 │   │   └── generation_service/ :8008 outputs, QA gate, download
-│   └── shared/               schemas, models, risk.py, normalization.py,
-│                             review_sync.py, compatibility.py, bom.py,
-│                             relationship_sync.py, ocr.py, qa.py,
-│                             output_render.py
+│   ├── shared/               schemas, models, risk.py, normalization.py,
+│   │                         review_sync.py, compatibility.py, bom.py,
+│   │                         relationship_sync.py, ocr.py, qa.py,
+│   │                         output_render.py
+│   │   ├── delivery_format.py  ⭐ the 252-column output contract
+│   │   ├── vocab/            controlled vocabularies (uom, fractions,
+│   │   │                     taxonomy, manufacturers, loader)
+│   │   └── enrichment/       feed row → delivery row pipeline
+│   └── scripts/              build_delivery.py, score_delivery.py
 └── docs/                     design + demo notes
 ```
 
@@ -150,6 +157,47 @@ in `lib/api.ts` — never the components.**
 | POST | `/api/reviews/{rid}/decision` | `submitReviewDecision` |
 | GET | `/api/projects/{id}/outputs` | `listOutputs` |
 | POST | `/api/projects/{id}/outputs` | `generateOutput` |
+| GET | `/api/projects/{id}/catalog/lines` | `listCatalogLines` |
+| POST | `/api/projects/{id}/catalog/enrich` | `enrichCatalog` |
+
+## Catalog enrichment (Unilog delivery format)
+
+A second kind of job: a distributor hands over a CSV with six columns
+(`Mfg_Part_Num, Part_Desc, E1_Brand, Unilog_Brand, DIB_Brand, Part_Manuf`) and
+expects back a **252-column delivery row** per part — classification, canonical
+manufacturer and brand, five description rewrites at five lengths, and up to 50
+attribute triples.
+
+```
+catalog CSV → catalog_parser → enrichment/ → catalog_lines → delivery CSV
+                                  │
+       tokens → classify → brands → attributes → descriptions → (sources)
+```
+
+- **`shared/delivery_format.py`** owns the column list and `DeliveryRow`. A
+  golden test pins the header to the ground-truth file byte for byte.
+- **`shared/vocab/`** holds the controlled vocabularies. The client's reference
+  workbooks are not in this repo, so each module carries a compact table
+  derived from the feed; drop the real xlsx into `seed_data/reference/` and
+  `vocab/loader.py` prefers it with no code change.
+- **`shared/enrichment/`** is the pipeline. Rules first; the LLM only ever
+  *picks from a supplied candidate list* and an off-list answer is discarded.
+  Classification is batched (`enrich_parts`) — one call per row does not
+  survive a thousand-row feed.
+- **Abstention is recorded, not silent.** Every column a row could not fill
+  carries a reason in `withheld`, and the Catalog tab renders the reason where
+  the value would have been. That is the same rule as the rest of the system,
+  applied per cell instead of per field.
+- `MFR URL` is only written after `enrichment/sources.py` fetches the page and
+  confirms it mentions the part, on the manufacturer's own domain — marketplaces
+  and distributors are refused, redirects included. Off by default.
+
+Two CLIs, neither needing services running:
+
+```bash
+python scripts/build_delivery.py --use-llm     # feed in, delivery CSV out
+python scripts/score_delivery.py               # accuracy vs the known-good rows
+```
 
 ## Document ingest (what counts as a source)
 

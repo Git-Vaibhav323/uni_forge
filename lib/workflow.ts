@@ -15,7 +15,13 @@ import type {
   ReviewItem,
 } from "./types";
 
-export type StepId = "setup" | "questions" | "evidence" | "review" | "report";
+export type StepId =
+  | "setup"
+  | "questions"
+  | "evidence"
+  | "catalog"
+  | "review"
+  | "report";
 
 export type StepState = "done" | "current" | "todo" | "blocked";
 
@@ -59,6 +65,7 @@ const STEP_ORDER: StepId[] = [
   "setup",
   "questions",
   "evidence",
+  "catalog",
   "review",
   "report",
 ];
@@ -67,6 +74,7 @@ const STEP_LABELS: Record<StepId, string> = {
   setup: "Setup",
   questions: "Questions",
   evidence: "Evidence",
+  catalog: "Catalog",
   review: "Review",
   report: "Report",
 };
@@ -83,6 +91,8 @@ export function stepHref(projectId: string, step: StepId): string {
       return `/projects/${projectId}/questions`;
     case "evidence":
       return `/projects/${projectId}/evidence`;
+    case "catalog":
+      return `/projects/${projectId}/catalog`;
     case "review":
       return `/projects/${projectId}/review`;
     case "report":
@@ -113,6 +123,14 @@ export function reviewIsNeeded(
 /** Review already happened, so keep the step visible as history. */
 function reviewHasHistory(reviewItems: ReviewItem[] | undefined): boolean {
   return (reviewItems ?? []).length > 0;
+}
+
+/**
+ * Catalog is conditional, the same way Review is. A job with no catalog CSV
+ * has nothing to enrich into the delivery format and never sees the step.
+ */
+export function catalogIsRelevant(project: Project | undefined): boolean {
+  return (project?.documents ?? []).some((doc) => doc.type === "catalog");
 }
 
 export function hasUsableOutput(outputs: OutputArtifact[] | undefined): boolean {
@@ -215,11 +233,16 @@ export function deriveWorkflow(input: WorkflowInput): WorkflowView {
   );
 
   const showReview = needsReview || reviewHasHistory(reviewItems);
+  const showCatalog = catalogIsRelevant(project);
+  const catalogDocuments = documents.filter((doc) => doc.type === "catalog");
 
   const done: Record<StepId, boolean> = {
     setup: Boolean(project),
     questions: allQuestions.length > 0 && openQuestions.length === 0,
     evidence: evidenceTouched(project, attributes),
+    // A processed catalog document means enrichment has already run over it.
+    catalog:
+      showCatalog && catalogDocuments.every((doc) => doc.status === "processed"),
     review: showReview && !needsReview,
     report: generated,
   };
@@ -240,6 +263,10 @@ export function deriveWorkflow(input: WorkflowInput): WorkflowView {
         : `${plural(documents.length, "source", "sources")} · ${
             citedAttributes.length
           } cited ${citedAttributes.length === 1 ? "field" : "fields"}`,
+    catalog:
+      catalogDocuments.length === 0
+        ? "No catalog uploaded"
+        : `${plural(catalogDocuments.length, "feed", "feeds")} · delivery format`,
     review:
       openReviews.length > 0
         ? `${plural(openReviews.length, "hold", "holds")} waiting`
@@ -260,7 +287,11 @@ export function deriveWorkflow(input: WorkflowInput): WorkflowView {
       : "Not generated yet",
   };
 
-  const visible = STEP_ORDER.filter((id) => id !== "review" || showReview);
+  const visible = STEP_ORDER.filter((id) => {
+    if (id === "review") return showReview;
+    if (id === "catalog") return showCatalog;
+    return true;
+  });
   const currentIndex = visible.indexOf(currentStep);
 
   const steps: WorkflowStep[] = visible.map((id, index) => {

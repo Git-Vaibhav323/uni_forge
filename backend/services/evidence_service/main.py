@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from services.evidence_service.config import settings
-from services.evidence_service.routers import attributes
+from services.evidence_service.routers import attributes, catalog
 from shared.db.session import configure_engine
 
 configure_engine(settings.database_url)
@@ -18,6 +18,7 @@ app.add_middleware(
 )
 
 app.include_router(attributes.router)
+app.include_router(catalog.router)
 
 
 @app.get("/health", tags=["meta"])

@@ -36,6 +36,10 @@ httpx==0.27.0
 # pytesseract==0.3.13
 # pillow==10.4.0
 
+# Optional: lets shared/vocab/loader.py read the client's reference workbooks
+# from seed_data/reference/. Without it the built-in vocabularies are used.
+# openpyxl==3.1.5
+
 # Add as each stage is implemented (see plan.md):
 # pgvector==0.3.2           # vector column type
 # redis==5.0.7              # event bus / job queue

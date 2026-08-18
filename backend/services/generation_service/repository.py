@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from shared.bom import BOM_GOALS
@@ -20,7 +20,12 @@ from shared.db.models import (
     QuestionRow,
     ReviewItemRow,
 )
-from shared.output_format import content_type_for_goal, output_filename, render_artifact
+from shared.output_format import (
+    DELIVERY_FORMAT,
+    content_type_for_goal,
+    output_filename,
+    render_artifact,
+)
 from shared.output_render import (
     RenderBomLine,
     RenderContext,
@@ -432,10 +437,155 @@ def _replace_existing(db: Session, project_id: str, output_type: str) -> None:
     db.flush()
 
 
+def _render_delivery_csv(db: Session, project_id: str) -> bytes:
+    """Build the 252-column delivery CSV from the stored catalog lines.
+
+    Values are replayed from `enriched_json` rather than recomputed, so the
+    file always matches what the Catalog view showed. A row the pipeline could
+    not enrich still ships — with its feed columns and empty enrichment — since
+    dropping it would silently shorten the client's file.
+    """
+    import csv as _csv
+    from io import StringIO
+
+    from shared.db.models import CatalogLineRow
+    from shared.delivery_format import DELIVERY_COLUMNS, csv_cell
+
+    rows = list(
+        db.scalars(
+            select(CatalogLineRow)
+            .where(CatalogLineRow.project_id == project_id)
+            .order_by(CatalogLineRow.row_index.asc())
+        )
+    )
+
+    buffer = StringIO()
+    writer = _csv.DictWriter(
+        buffer,
+        fieldnames=list(DELIVERY_COLUMNS),
+        extrasaction="ignore",
+        # Matches shared/delivery_format.py — see the note there on why a bare
+        # newline is the safe choice.
+        lineterminator="\n",
+    )
+    writer.writeheader()
+    for row in rows:
+        values: dict[str, str] = {}
+        if row.enriched_json:
+            try:
+                values = json.loads(row.enriched_json)
+            except json.JSONDecodeError:
+                values = {}
+        writer.writerow(
+            {column: csv_cell(values.get(column, "")) for column in DELIVERY_COLUMNS}
+        )
+    return buffer.getvalue().encode("utf-8")
+
+
+def _generate_delivery_format(
+    db: Session, project: ProjectRow, output_type: str
+) -> OutputArtifact:
+    """Export the enriched catalog. Bypasses the job QA gate deliberately.
+
+    The QA gate asks whether one job's field record is publishable. A catalog
+    export is a thousand independent rows, each already carrying its own
+    per-cell abstention and withheld reasons, so a single pass/fail verdict
+    over the job would be the wrong question. What can block it is having
+    nothing to export.
+    """
+    from shared.db.models import CatalogLineRow
+
+    now = datetime.now(timezone.utc)
+    output_id = _output_id()
+    filename = output_filename(output_type, project.id)
+    content_type = content_type_for_goal(output_type)
+
+    _replace_existing(db, project.id, output_type)
+
+    line_count = (
+        db.scalar(
+            select(func.count()).where(CatalogLineRow.project_id == project.id)
+        )
+        or 0
+    )
+    if line_count == 0:
+        row = OutputRow(
+            id=output_id,
+            project_id=project.id,
+            type=output_type,
+            filename=filename,
+            status="qa_failed",
+            storage_key=None,
+            content_type=content_type,
+            size_bytes=None,
+            qa_notes_json=json.dumps(
+                ["No catalog rows on this job. Upload a catalog CSV and run enrichment first."]
+            ),
+            generated_at=None,
+            created_at=now,
+        )
+        db.add(row)
+        db.commit()
+        return row_to_output(row)
+
+    body = _render_delivery_csv(db, project.id)
+    storage_key = _storage_key(project.id, output_id, filename)
+    _put(storage_key, body, content_type)
+
+    unclassified = (
+        db.scalar(
+            select(func.count()).where(
+                CatalogLineRow.project_id == project.id,
+                CatalogLineRow.enrichment_status == "unclassified",
+            )
+        )
+        or 0
+    )
+    needs_review = (
+        db.scalar(
+            select(func.count()).where(
+                CatalogLineRow.project_id == project.id,
+                CatalogLineRow.enrichment_status == "needs_review",
+            )
+        )
+        or 0
+    )
+
+    notes: list[str] = [f"{line_count} catalog rows exported."]
+    if unclassified:
+        notes.append(
+            f"{unclassified} rows could not be classified; their classification "
+            f"and description columns are blank."
+        )
+    if needs_review:
+        notes.append(f"{needs_review} rows need a human decision on brand or manufacturer.")
+
+    row = OutputRow(
+        id=output_id,
+        project_id=project.id,
+        type=output_type,
+        filename=filename,
+        status="generated",
+        storage_key=storage_key,
+        content_type=content_type,
+        size_bytes=len(body),
+        qa_notes_json=json.dumps(notes),
+        generated_at=now,
+        created_at=now,
+    )
+    db.add(row)
+    project.updated_at = now
+    db.commit()
+    return row_to_output(row)
+
+
 def generate_output(
     db: Session, project: ProjectRow, output_type: str
 ) -> OutputArtifact:
     """Print the package or record why it could not be printed."""
+    if output_type == DELIVERY_FORMAT:
+        return _generate_delivery_format(db, project, output_type)
+
     qa, snapshot = run_qa(db, project)
     document_excerpts = collect_document_excerpts(db, project.id)
     now = datetime.now(timezone.utc)

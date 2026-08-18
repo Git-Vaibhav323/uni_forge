@@ -96,13 +96,17 @@ def file_client(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> Generat
 def evidence_client(db_session: Session) -> Generator[TestClient, None, None]:
     from services.evidence_service.main import app
     from services.evidence_service.routers import attributes as attributes_router
+    from services.evidence_service.routers import catalog as catalog_router
 
     configure_engine(TEST_DATABASE_URL)
 
     def override_get_db() -> Generator[Session, None, None]:
         yield db_session
 
+    # Each router declares its own get_db, so each needs its own override —
+    # miss one and it quietly opens a session against the real engine.
     app.dependency_overrides[attributes_router.get_db] = override_get_db
+    app.dependency_overrides[catalog_router.get_db] = override_get_db
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

@@ -849,9 +849,40 @@ backend/
 | GET | `/api/projects/{id}/outputs` | ✅ M8 |
 | POST | `/api/projects/{id}/outputs` | ✅ M8 |
 | GET | `/api/outputs/{id}/download` | ✅ M8 |
+| GET | `/api/projects/{id}/catalog/lines` | ✅ M9 (paged; `offset`, `limit`, `status`) |
+| POST | `/api/projects/{id}/catalog/enrich` | ✅ M9 |
 
 Internal (not proxied):
 - `GET|POST /api/projects/{id}/relationships[/resolve]` on :8006 — ✅ M6
 - `GET /api/vision/status`, `GET /api/projects/{id}/images`, `POST /api/projects/{id}/images/{doc}/read` on :8007 — ✅ M7
 
-**M1–M8 are complete.** The public contract in `context.md` is fully live.
+**M1–M9 are complete.** The public contract in `context.md` is fully live.
+
+## M9 — catalog enrichment (Unilog delivery format)
+
+A catalog CSV upload (`type=catalog`, the six Unilog input columns) is parsed by
+`shared/catalog_parser.py` and enriched by `shared/enrichment/` into a
+252-column delivery row per part, persisted on `catalog_lines` (migration
+`010`). `POST /api/projects/{id}/outputs` with `{"type": "delivery_format"}`
+renders the whole feed as the delivery CSV.
+
+Why `delivery_format` skips the job QA gate: the gate asks whether one job's
+field record is publishable. A catalog export is a thousand independent rows,
+each already carrying per-cell abstention and a reason for every blank, so a
+single pass/fail over the job would be the wrong question. What blocks it is
+having no rows to export.
+
+```bash
+# No services needed for either of these.
+python scripts/build_delivery.py --use-llm      # feed in → delivery CSV out
+python scripts/score_delivery.py --use-llm      # accuracy vs the known-good rows
+
+pytest tests/unit/test_delivery_format.py tests/unit/test_enrichment_*.py \
+       tests/unit/test_vocab.py tests/module/test_catalog_api.py -q
+```
+
+Reference workbooks (LOV, UOM standards, manufacturer/brand list,
+Decimal_Fraction) are **not** in this repo. `shared/vocab/` ships compact tables
+derived from the feed and the ground-truth rows; drop the real xlsx files into
+`seed_data/reference/` and `vocab/loader.py` picks them up with no code change
+(`pip install openpyxl` first).

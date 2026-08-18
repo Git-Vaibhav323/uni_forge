@@ -270,6 +270,24 @@ class CatalogLineRow(Base):
     recommended_brand: Mapped[str | None] = mapped_column(String(255), nullable=True)
     brand_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
     findings_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # -- delivery-format enrichment (010) ---------------------------------
+    dept: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    class_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    fine: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    classpath: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
+    manufacturer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    brand_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    enrichment_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="unclassified", index=True
+    )
+    coverage: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    # The 252-column payload, its per-column provenance, the deliberate blanks
+    # and their reasons. Text keeps the table portable to SQLite for tests.
+    enriched_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provenance_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    withheld_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

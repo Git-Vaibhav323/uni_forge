@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from shared.brand_evaluator import CatalogEvaluationResult, evaluate_catalog
 from shared.catalog_parser import CatalogPart
 from shared.db.models import CatalogLineRow, DocumentRow, ProjectRow
+from shared.enrichment import enrich_parts
+from shared.llm_ranker import LlmSettings
 
 
 def _line_id() -> str:
@@ -23,9 +25,18 @@ def sync_catalog_evaluation(
     project: ProjectRow,
     document: DocumentRow,
     parts: list[CatalogPart],
+    *,
+    llm: LlmSettings | None = None,
 ) -> CatalogEvaluationResult:
-    """Evaluate catalog rows and replace persisted lines for this document."""
+    """Evaluate and enrich catalog rows, replacing this document's lines.
+
+    Delete-and-replace per document, which is what makes a re-scan safe: the
+    enrichment is derived from the row, so recomputing it is always correct.
+    """
     result = evaluate_catalog(parts)
+    enriched_by_row = {
+        enriched.part.row_index: enriched for enriched in enrich_parts(parts, llm=llm)
+    }
     now = datetime.now(timezone.utc)
 
     db.execute(
@@ -37,6 +48,9 @@ def sync_catalog_evaluation(
 
     for ev in result.parts:
         part = ev.part
+        enriched = enriched_by_row.get(part.row_index)
+        category = enriched.category if enriched else None
+        brand = enriched.brand if enriched else None
         db.add(
             CatalogLineRow(
                 id=_line_id(),
@@ -67,6 +81,18 @@ def sync_catalog_evaluation(
                         for f in ev.findings
                     ]
                 ),
+                dept=category.dept if category else None,
+                class_name=category.class_name if category else None,
+                fine=category.fine if category else None,
+                classpath=category.classpath if category else None,
+                manufacturer_name=brand.manufacturer_name if brand else None,
+                brand_name=brand.brand_name if brand else None,
+                enrichment_status=enriched.status if enriched else "unclassified",
+                coverage=enriched.coverage() if enriched else 0.0,
+                enriched_json=json.dumps(enriched.row.to_row()) if enriched else None,
+                provenance_json=json.dumps(enriched.row.provenance()) if enriched else None,
+                withheld_json=json.dumps(enriched.row.withheld) if enriched else None,
+                notes_json=json.dumps(enriched.notes) if enriched else None,
                 created_at=now,
                 updated_at=now,
             )

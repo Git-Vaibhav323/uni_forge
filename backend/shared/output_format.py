@@ -8,11 +8,17 @@ from shared.output_render import RenderContext, render_csv
 
 OutputFormat = Literal["pdf", "csv"]
 
+# The Unilog delivery format: one row per catalog part, 252 columns wide.
+# Not a job report — it is built from `catalog_lines`, not from the job's field
+# record, so it takes its own path through generation.
+DELIVERY_FORMAT = "delivery_format"
+
 # Tabular exports — one row per field or BOM line.
 CSV_GOALS: frozenset[str] = frozenset(
     {
         "bom_generation",
         "technical_quotation",
+        DELIVERY_FORMAT,
     }
 )
 

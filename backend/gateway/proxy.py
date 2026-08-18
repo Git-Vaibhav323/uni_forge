@@ -58,6 +58,17 @@ async def proxy_project_attributes_extract(project_id: str, request: Request) ->
     return await _forward(request, settings.evidence_service_url, timeout=120.0)
 
 
+@router.api_route("/api/projects/{project_id}/catalog/lines", methods=["GET", "OPTIONS"])
+async def proxy_catalog_lines(project_id: str, request: Request) -> Response:
+    return await _forward(request, settings.evidence_service_url, timeout=60.0)
+
+
+@router.api_route("/api/projects/{project_id}/catalog/enrich", methods=["POST", "OPTIONS"])
+async def proxy_catalog_enrich(project_id: str, request: Request) -> Response:
+    # Enriching a thousand-row feed parses and classifies every line.
+    return await _forward(request, settings.evidence_service_url, timeout=300.0)
+
+
 @router.api_route("/api/projects/{project_id}/reviews", methods=["GET", "OPTIONS"])
 async def proxy_project_reviews(project_id: str, request: Request) -> Response:
     # Derives the queue from the current record before returning it.

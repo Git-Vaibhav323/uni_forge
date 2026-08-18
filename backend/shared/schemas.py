@@ -295,3 +295,87 @@ class OutputArtifact(BaseModel):
 
 class OutputGenerateInput(BaseModel):
     type: str
+
+
+# ---------------------------------------------------------------------------
+# Catalog enrichment (delivery format)
+# ---------------------------------------------------------------------------
+
+
+class CatalogCellSource(BaseModel):
+    """Where one delivered column's value came from."""
+
+    source: str
+    confidence: float = 1.0
+
+
+class CatalogLine(BaseModel):
+    """One feed row and the delivery row built from it.
+
+    `values` is the full 252-column payload; `withheld` explains every column
+    deliberately left blank. Both travel together, because a blank with a
+    reason and a blank from a failure look identical without it.
+    """
+
+    id: str
+    project_id: str = Field(alias="projectId")
+    document_id: str = Field(alias="documentId")
+    row_index: int = Field(alias="rowIndex")
+
+    # The feed's own columns, kept so the UI can show input beside output.
+    mfg_part_num: str = Field(alias="mfgPartNum")
+    part_desc: str = Field(default="", alias="partDesc")
+    part_manuf: str = Field(default="", alias="partManuf")
+
+    # Resolved identity and classification.
+    dept: Optional[str] = None
+    class_name: Optional[str] = Field(default=None, alias="className")
+    fine: Optional[str] = None
+    classpath: Optional[str] = None
+    manufacturer_name: Optional[str] = Field(default=None, alias="manufacturerName")
+    brand_name: Optional[str] = Field(default=None, alias="brandName")
+
+    # enriched | partial | needs_review | unclassified
+    status: str = "unclassified"
+    # Share of the 252 columns carrying a value, 0–1.
+    coverage: float = 0.0
+
+    values: dict[str, str] = {}
+    provenance: dict[str, CatalogCellSource] = {}
+    withheld: dict[str, str] = {}
+    notes: list[str] = []
+
+    class Config:
+        populate_by_name = True
+
+
+class CatalogSummary(BaseModel):
+    """Roll-up for the catalog view's header."""
+
+    project_id: str = Field(alias="projectId")
+    total: int = 0
+    enriched: int = 0
+    partial: int = 0
+    needs_review: int = Field(default=0, alias="needsReview")
+    unclassified: int = 0
+    classified: int = 0
+    manufacturer_resolved: int = Field(default=0, alias="manufacturerResolved")
+    brand_resolved: int = Field(default=0, alias="brandResolved")
+    mean_coverage: float = Field(default=0.0, alias="meanCoverage")
+    column_count: int = Field(default=0, alias="columnCount")
+
+    class Config:
+        populate_by_name = True
+
+
+class CatalogPage(BaseModel):
+    """A page of catalog lines — 1,000 rows must not arrive in one payload."""
+
+    summary: CatalogSummary
+    lines: list[CatalogLine] = []
+    offset: int = 0
+    limit: int = 50
+    total: int = 0
+
+    class Config:
+        populate_by_name = True
