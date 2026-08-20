@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from tests.conftest import extract_attributes, run_extract
 from shared.db.models import (
     AttributeEvidenceRow,
     AttributeRow,
@@ -448,7 +449,7 @@ def test_approved_decision_survives_a_document_rescan(
     db_session.commit()
 
     # Extract → the two sheets disagree on pressure.
-    evidence_client.post(f"/api/projects/{project_id}/attributes/extract")
+    run_extract(evidence_client, project_id)
 
     items = review_client.get(f"/api/projects/{project_id}/reviews").json()
     pressure = [i for i in items if i["field"] == "maximum_pressure"]
@@ -460,9 +461,7 @@ def test_approved_decision_survives_a_document_rescan(
     )
 
     # Re-scan the same documents. The conflict is still in the PDFs.
-    rescanned = evidence_client.post(
-        f"/api/projects/{project_id}/attributes/extract"
-    ).json()
+    rescanned = extract_attributes(evidence_client, project_id)
 
     after = {a["name"]: a for a in rescanned}
     assert after["maximum_pressure"]["status"] == "verified"

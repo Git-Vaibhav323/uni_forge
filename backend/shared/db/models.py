@@ -348,3 +348,40 @@ class QuestionRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class TaskJobRow(Base):
+    """One long-running operation, tracked so no HTTP request has to wait.
+
+    Extraction re-reads every document (OCR, per-page parsing), calls the LLM
+    for replacement discovery, and fetches every web source — unbounded work
+    that used to run inside the POST that triggered it. The request would sit
+    open for minutes and the browser had no way to tell a slow backend from a
+    dead one.
+
+    Now the POST records a row here, hands back its id, and returns. The work
+    runs behind the response and the client polls this row. `state` is the
+    whole contract: queued → running → succeeded | failed.
+    """
+
+    __tablename__ = "task_jobs"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # "extract" | "generate" | "enrich_catalog"
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="queued", index=True)
+    # What the worker is doing right now, in the user's words. Never a
+    # percentage — none of these operations can report one honestly.
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The finished payload (an artifact row, an attribute list), so a client
+    # that polls after completion does not have to re-request it separately.
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

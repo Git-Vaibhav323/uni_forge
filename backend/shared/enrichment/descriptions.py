@@ -50,14 +50,16 @@ _TITLE_PHRASES: dict[str, str] = {
 }
 
 # Compression used only by INVOICE_DESC, where 40 characters is the whole budget.
+# `BUILT-IN` is `BLTLN` because that is what the feed and the ground-truth
+# invoice line both write, and `tokens.ABBREVIATIONS` expands it back the same way.
 _INVOICE_ABBREVIATIONS: dict[str, str] = {
-    "STAINLESS STEEL": "SST",
     "BLACK STAINLESS STEEL": "BSST",
+    "STAINLESS STEEL": "SST",
     "WHITE": "WH",
     "BLACK": "BK",
     "ALUMINUM": "ALUM",
     "COMPOSITE": "CMP",
-    "BUILT-IN": "BLTIN",
+    "BUILT-IN": "BLTLN",
     "REFRIGERATOR": "REFRIG",
     "MICROWAVE": "MCRWV",
     "STANDARD": "STD",
@@ -67,6 +69,17 @@ _INVOICE_ABBREVIATIONS: dict[str, str] = {
     "HORIZONTAL": "HORIZ",
     "ADJUSTABLE": "ADJ",
 }
+
+# Longest phrase first, or `BLACK STAINLESS STEEL` loses its tail to the
+# `STAINLESS STEEL` rule and compresses to `BK SST` instead of `BSST` — three
+# characters wasted out of forty, on the column with the tightest budget.
+_INVOICE_REPLACEMENTS: tuple[tuple[str, str], ...] = tuple(
+    sorted(_INVOICE_ABBREVIATIONS.items(), key=lambda item: -len(item[0]))
+)
+
+# MOBILE_DESC drops the trademark symbols the other rewrites keep — the
+# ground-truth rows read `Whirlpool, Dishwasher, …`, not `Whirlpool®, …`.
+_SYMBOLS = ("®", "™", "©")
 
 
 @dataclass
@@ -121,24 +134,71 @@ def build(source: DescriptionInput) -> DescriptionSet:
 
 
 def _build_mobile(source: DescriptionInput, out: DescriptionSet) -> str:
-    """`Whirlpool, Dishwasher, Eco Series, WDTS7024RZ, Built-in Mounting`."""
-    lead = " ".join(part for part in (source.manufacturer, source.brand) if part)
-    parts = [part for part in (lead, source.item_type, source.series, source.mpn) if part]
-    text = ", ".join(parts)
+    """`Whirlpool, Dishwasher, Eco Series, WDTS7024RZ, Built-in Mounting`.
 
+    The 60–80 window is narrow enough that the identity prefix has to flex, and
+    the two ground-truth rows show it flexing in both directions. The Frigidaire
+    row leads with `Rheem Manufacturing FRIGIDAIRE`; the Whirlpool row leads with
+    `Whirlpool` alone even though `Whirlpool Corporation Whirlpool` would have
+    fitted. What separates them is the stutter: the brand is already inside the
+    manufacturer's name on the Whirlpool row and is not on the Frigidaire one.
+    So the manufacturer is dropped when it repeats the brand, or when keeping it
+    would breach the ceiling — the tail is never cut off mid-attribute.
+    """
     minimum, maximum = CHAR_LIMITS["MOBILE_DESC"]
-    # Short of the floor: pad with the next identifying attribute, the way the
-    # ground-truth Whirlpool row appends `Built-in Mounting`.
-    if minimum and len(text) < minimum:
-        for phrase in _title_phrases(source.slots):
-            if len(text) >= minimum:
-                break
-            candidate = f"{text}, {phrase}"
-            if maximum and len(candidate) > maximum:
-                continue
-            text = candidate
+    manufacturer, brand = _plain(source.manufacturer), _plain(source.brand)
+    both = " ".join(part for part in (manufacturer, brand) if part)
 
-    return _enforce(text, "MOBILE_DESC", out)
+    stutters = bool(brand and manufacturer and brand.casefold() in manufacturer.casefold())
+
+    # Preference order, best first. The stuttering lead is kept as a fallback
+    # rather than deleted: a repeated word reads badly, but a line under the
+    # floor breaks the spec, and only one of those is a defect.
+    leads = [brand or manufacturer] if stutters else [both]
+    leads += [both, brand or manufacturer, ""]
+
+    def _assemble(lead: str) -> str:
+        parts = [lead, source.item_type, source.series, source.mpn]
+        return ", ".join(part for part in parts if part)
+
+    fallback = ""
+    for lead in dict.fromkeys(leads):  # de-duplicate, order preserved
+        text = _assemble(lead)
+        if maximum and len(text) > maximum:
+            continue
+        text = _pad_to_floor(text, source.slots, minimum, maximum)
+        if not minimum or len(text) >= minimum:
+            return _enforce(text, "MOBILE_DESC", out)
+        fallback = fallback or text
+
+    return _enforce(fallback or _assemble(""), "MOBILE_DESC", out)
+
+
+def _pad_to_floor(
+    text: str,
+    slots: tuple[AttributeSlot, ...],
+    minimum: int | None,
+    maximum: int | None,
+) -> str:
+    """Append recovered attributes until the floor is met, the way truth does.
+
+    The ground-truth Whirlpool row reaches 63 characters by appending
+    `Built-in Mounting`. Every filled slot is fair game, not just the handful a
+    title would carry — but nothing is ever invented to close the gap, so a
+    line with no attributes left stays short and gets reported.
+    """
+    if not minimum or len(text) >= minimum:
+        return text
+    for phrase in _all_phrases(slots):
+        if len(text) >= minimum:
+            break
+        if phrase in text:
+            continue
+        candidate = f"{text}, {phrase}"
+        if maximum and len(candidate) > maximum:
+            continue
+        text = candidate
+    return text
 
 
 def _build_invoice(source: DescriptionInput, out: DescriptionSet) -> str:
@@ -147,6 +207,11 @@ def _build_invoice(source: DescriptionInput, out: DescriptionSet) -> str:
     budget = maximum or 40
 
     text = _compress(source.item_type.upper())
+    if len(text) > budget:
+        # The product noun alone overruns: nothing to drop, so trim and say so.
+        out.violations["INVOICE_DESC"] = f"trimmed to the {budget}-character limit"
+        return _trim(text, budget)
+
     for slot in _ordered_slots(source.slots):
         token = _invoice_token(slot)
         if not token:
@@ -234,6 +299,22 @@ def _title_phrases(slots: tuple[AttributeSlot, ...], limit: int = 4) -> list[str
     return phrases
 
 
+def _all_phrases(slots: tuple[AttributeSlot, ...]) -> list[str]:
+    """Every filled attribute as a phrase, title-worthy ones first.
+
+    MOBILE_DESC uses this rather than `_title_phrases`: it has a floor to meet,
+    and a real recovered attribute — even one a title would skip — beats
+    reporting the row as short.
+    """
+    phrases: list[str] = []
+    for slot in _ordered_slots(slots):
+        if slot.label == "Additional Information":
+            continue
+        template = _TITLE_PHRASES.get(slot.label, "{value}")
+        phrases.append(template.format(value=_slot_text(slot)))
+    return phrases
+
+
 def _long_phrase(slot: AttributeSlot) -> str:
     """Long descriptions name the measurement, not the label, where it reads."""
     text = _slot_text(slot)
@@ -259,8 +340,16 @@ def _invoice_token(slot: AttributeSlot) -> str:
 
 def _compress(text: str) -> str:
     out = text
-    for full, short in _INVOICE_ABBREVIATIONS.items():
+    for full, short in _INVOICE_REPLACEMENTS:
         out = out.replace(full, short)
+    return " ".join(out.split())
+
+
+def _plain(text: str | None) -> str:
+    """Drop trademark symbols — `FRIGIDAIRE®` → `FRIGIDAIRE`."""
+    out = text or ""
+    for symbol in _SYMBOLS:
+        out = out.replace(symbol, "")
     return " ".join(out.split())
 
 

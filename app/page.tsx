@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FolderOpen, Plus } from "lucide-react";
 import * as api from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { Project } from "@/lib/types";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { SkeletonJobCard } from "@/components/ui/Skeleton";
+import { FilterTabs } from "@/components/ui/FilterTabs";
 import { JobCard } from "@/components/jobs/JobCard";
-import { cn } from "@/lib/utils";
 
 type Filter = "all" | "open" | "generated" | "blocked";
 
@@ -35,11 +38,29 @@ function isBlocked(p: Project): boolean {
  */
 export default function JobsHubPage() {
   const [projects, setProjects] = useState<Project[]>();
+  const [error, setError] = useState<unknown>();
   const [filter, setFilter] = useState<Filter>("all");
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    api.listProjects().then(setProjects);
-  }, []);
+    let cancelled = false;
+    setError(undefined);
+    api
+      .listProjects()
+      .then((list) => {
+        if (!cancelled) setProjects(list);
+      })
+      // Without this the hub sat on "Loading jobs…" forever whenever the API
+      // was down — the single most convincing way to look frozen.
+      .catch((err) => {
+        if (!cancelled) setError(err ?? new ApiError({ message: "Unknown error" }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tick]);
+
+  const retry = useCallback(() => setTick((t) => t + 1), []);
 
   const counts = useMemo(() => {
     const list = projects ?? [];
@@ -73,6 +94,8 @@ export default function JobsHubPage() {
           <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-muted">
             {projects
               ? `${counts.open} still open. Question progress shows how much setup is done — citation coverage appears once evidence is on the record.`
+              : error
+              ? "The desk could not be read."
               : "Reading the local drawer…"}
           </p>
         </div>
@@ -84,39 +107,34 @@ export default function JobsHubPage() {
       </header>
 
       {projects && projects.length > 0 && (
-        <div
-          role="tablist"
-          aria-label="Filter jobs"
-          className="mb-4 flex flex-wrap gap-1 border-b border-line"
-        >
-          {FILTERS.map((item) => {
-            const active = filter === item.id;
-            return (
-              <button
-                key={item.id}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => setFilter(item.id)}
-                className={cn(
-                  "-mb-px border-b-2 px-3 py-1.5 text-[13px]",
-                  active
-                    ? "border-ink font-medium text-ink"
-                    : "border-transparent text-muted hover:text-ink"
-                )}
-              >
-                {item.label}
-                <span className="num ml-1.5 font-mono text-[11px] text-faint">
-                  {counts[item.id]}
-                </span>
-              </button>
-            );
-          })}
+        <div className="mb-4">
+          <FilterTabs
+            label="Filter jobs"
+            value={filter}
+            onChange={setFilter}
+            tabs={FILTERS.map((item) => ({
+              id: item.id,
+              label: item.label,
+              count: counts[item.id],
+            }))}
+          />
         </div>
       )}
 
-      {!projects && (
-        <p className="font-mono text-[11px] text-faint">Loading jobs…</p>
+      {error !== undefined && (
+        <ErrorState
+          title="We couldn't load your jobs"
+          error={error}
+          onRetry={retry}
+        />
+      )}
+
+      {!projects && !error && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <SkeletonJobCard key={i} />
+          ))}
+        </div>
       )}
 
       {projects && projects.length === 0 && (
@@ -151,10 +169,11 @@ export default function JobsHubPage() {
 
       {visible.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {visible.map((project) => (
+          {visible.map((project, index) => (
             <JobCard
               key={project.id}
               project={project}
+              index={index}
               onRemoved={() =>
                 setProjects((current) =>
                   current?.filter((p) => p.id !== project.id)

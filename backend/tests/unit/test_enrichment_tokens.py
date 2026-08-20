@@ -6,6 +6,7 @@ from shared.enrichment.tokens import (
     expand_abbreviations,
     leading_part_number,
     qualifier_clause,
+    with_clause,
     scan,
 )
 
@@ -180,3 +181,72 @@ def test_facts_carry_the_text_they_came_from() -> None:
     for fact in scanned.facts:
         assert fact.quote
         assert fact.quote in "564922 60W Led BA11 50k 3pk"
+
+
+# --- what a part ships with ------------------------------------------------
+
+
+def test_with_clause_is_recovered_and_expanded() -> None:
+    assert (
+        with_clause("6' Wh Select T-Rail Kit Horiz - w/Sq Composite Balusters")
+        == "With Sq Composite Balusters"
+    )
+    assert with_clause("3202-20 Milw Voltage Detector w/ LED") == "With LED"
+
+
+def test_several_with_clauses_collapse_into_one_line() -> None:
+    """`With A, B` is how the ground-truth rows print more than one inclusion."""
+    assert (
+        with_clause("3030 Slider 3900 United Black WH Int LowE-2 w/Half Scrn w/J")
+        == "With Half Scrn, J"
+    )
+
+
+def test_a_row_naming_no_inclusion_gets_no_with_clause() -> None:
+    assert with_clause("PDSH4816AF Dishwasher SS - Display Only") is None
+    assert with_clause("") is None
+
+
+# --- profiles, fuel and counts ---------------------------------------------
+
+
+def test_edge_profile_is_normalised_to_one_spelling() -> None:
+    assert _value("1x6-16' Coastline Sq Edge - Vintage Azek PVC Decking", "Edge Profile") == (
+        "Square Edge"
+    )
+    assert _value("1x6-12' Coastline Grooved - Vintage Azek", "Edge Profile") == "Grooved"
+    assert _value('3/8" 4x10 Smart Pan Cedar - No-Groove', "Edge Profile") == "Ungrooved"
+
+
+def test_fuel_type_needs_the_appliance_noun_beside_it() -> None:
+    """A bare `Elect` is electrical tape as often as it is an electric dryer."""
+    assert _value("DC5004BG SQ Gas Dryer Bk", "Fuel Type") == "Gas"
+    assert _value("DV2000WE SQ Elect Washer", "Fuel Type") == "Electric"
+    assert _value("3/4x60' Vinyl Elect Tape", "Fuel Type") is None
+
+
+def test_a_bare_decimal_gauge_keeps_its_leading_point() -> None:
+    """`.131` is a nail shank; `131` is a wrong number that looks plausible."""
+    assert _value('K527APBXR Senco .131x3" SM BB - 500CT', "Size") == '.131 x 3"'
+
+
+def test_a_count_suffix_is_a_package_quantity() -> None:
+    assert _value('K527APBXR Senco .131x3" SM BB - 500CT', "Quantity per Package") == "500"
+
+
+# --- positional colour -----------------------------------------------------
+
+
+def test_colour_between_the_size_and_the_edge_profile_is_recovered() -> None:
+    assert _value("1x6-16' Coastline Sq Edge - Vintage Azek PVC Decking", "Color") == "Coastline"
+    assert _value("1x6-16' English Walnut Sq Edge - Vintage Azek", "Color") == "English Walnut"
+    assert _value("1nx6-16' Biscayne Sq Edge - Trex Transcend Lineage", "Color") == "Biscayne"
+
+
+def test_the_colour_rule_does_not_reach_across_a_clause_break() -> None:
+    """`Smart Pan Cedar` sits before the ` - `; it is the product, not a colour."""
+    assert _value('3/8" 16"x16\' Smart Pan Cedar - No-Groove Sq Edge B&B', "Color") is None
+
+
+def test_a_named_colour_word_beats_the_positional_guess() -> None:
+    assert _value("1x6-16' Black Sq Edge - Azek", "Color") == "Black"

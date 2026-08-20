@@ -2,33 +2,146 @@
 @tailwind components;
 @tailwind utilities;
 
+/**
+ * Theme tokens.
+ *
+ * Every colour in the app resolves through these variables, so a component
+ * written once works in both themes without a single `dark:` class. The
+ * Tailwind names stayed the same (`bg-panel`, `text-ink`, `border-line`) —
+ * only what they point at changed, which is why ~450 existing usages picked up
+ * dark mode without being touched.
+ *
+ * Dark mode is designed, not inverted: elevation comes from surfaces stepping
+ * up (#101315 → #171A1D → #1D2225) against a near-black ground, not from
+ * shadows, which barely read on dark surfaces anyway.
+ */
+
 :root {
-  --font-plex-sans: "Segoe UI", "Segoe UI Variable", system-ui, -apple-system,
+  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system,
     sans-serif;
-  --font-plex-mono: "Cascadia Mono", "Consolas", "Segoe UI Mono", ui-monospace,
-    monospace;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+
+  /* Ground and surfaces */
+  --paper: 245 245 242; /* #F5F5F2 */
+  --panel: 255 255 255; /* #FFFFFF */
+  --surface-soft: 250 250 247; /* #FAFAF7 */
+  --surface-raised: 255 255 255;
+  --hover: 240 240 235;
+
+  /* Lines */
+  --line: 227 227 221; /* #E3E3DD */
+  --line-strong: 205 205 197;
+
+  /* Text */
+  --ink: 22 24 23; /* #161817 */
+  --muted: 100 106 101; /* #646A65 */
+  --faint: 146 151 144; /* #929790 */
+
+  /* Forge accent — used sparingly, and only where something is genuinely
+     primary. It is the one colour that carries brand. */
+  --accent: 217 107 50; /* #D96B32 */
+  --accent-soft: 250 238 230;
+  --accent-contrast: 255 255 255;
+
+  /* Semantic */
+  --verified: 47 110 78;
+  --verified-soft: 228 239 232;
+  --review: 167 90 10;
+  --review-soft: 245 233 217;
+  --conflict: 154 46 46;
+  --conflict-soft: 243 225 225;
+  --missing: 107 105 96;
+  --missing-soft: 237 236 231;
+
+  /* Skeleton shimmer, per theme — a light sweep on a dark base is wrong. */
+  --skeleton-base: 232 232 226;
+  --skeleton-sweep: 255 255 255;
+
+  --shadow-raised: 0 1px 2px rgb(22 24 23 / 0.05);
+  --shadow-overlay: 0 1px 2px rgb(22 24 23 / 0.06), 0 8px 24px -8px rgb(22 24 23 / 0.18);
+}
+
+:root.dark {
+  --paper: 9 11 12; /* #090B0C */
+  --panel: 16 19 21; /* #101315 */
+  --surface-soft: 23 26 29; /* #171A1D */
+  --surface-raised: 29 34 37; /* #1D2225 */
+  --hover: 29 34 37;
+
+  --line: 41 46 49; /* #292E31 */
+  --line-strong: 58 64 68;
+
+  --ink: 244 245 241; /* #F4F5F1 */
+  --muted: 168 173 169; /* #A8ADA9 */
+  --faint: 115 122 118; /* #737A76 */
+
+  --accent: 226 120 58; /* #E2783A */
+  --accent-soft: 44 30 22;
+  --accent-contrast: 12 14 15;
+
+  --verified: 106 186 138;
+  --verified-soft: 22 38 30;
+  --review: 224 150 62;
+  --review-soft: 46 34 18;
+  --conflict: 226 106 106;
+  --conflict-soft: 48 24 24;
+  --missing: 130 136 132;
+  --missing-soft: 30 34 36;
+
+  --skeleton-base: 30 34 37;
+  --skeleton-sweep: 46 52 56;
+
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -8px rgb(0 0 0 / 0.6);
 }
 
 @layer base {
   * {
     @apply border-line;
   }
+
   html {
-    background-color: #f3f0e8;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+    background-color: rgb(var(--paper));
+    /* The paper grain is the one decorative flourish, and it only belongs on
+       the warm light ground — on near-black it reads as video noise. */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+    /* Theme flips shouldn't strobe, but the swap must be instant on first
+       paint — see the blocking script in layout.tsx. */
+    color-scheme: light;
   }
+
+  html.dark {
+    background-image: none;
+    color-scheme: dark;
+  }
+
   body {
-    @apply text-ink;
+    @apply text-ink antialiased;
     background: transparent;
-    font-feature-settings: "tnum" 1;
+    font-family: var(--font-sans);
+    font-feature-settings: "tnum" 1, "cv05" 1;
   }
+
   ::selection {
-    background: #d9c9a3;
-    color: #15161a;
+    background: rgb(var(--accent) / 0.22);
+    color: rgb(var(--ink));
   }
+
   :focus-visible {
-    outline: 2px solid #1f5aa6;
+    outline: 2px solid rgb(var(--accent));
     outline-offset: 2px;
+  }
+
+  /* One global rule beats remembering `motion-reduce:` on every animation. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -36,14 +149,36 @@
   .num {
     font-variant-numeric: tabular-nums;
   }
+
   .label-caps {
     @apply font-mono text-[10px] uppercase tracking-[0.12em] text-muted;
   }
+
   .scrollbar-thin::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
+
   .scrollbar-thin::-webkit-scrollbar-thumb {
     @apply bg-line-strong;
+    border-radius: 4px;
+  }
+
+  /* Staggered entry for lists. The delay is capped in the component so a long
+     list never makes the last item wait. */
+  .stagger-item {
+    animation: fade-rise 260ms cubic-bezier(0.2, 0, 0.1, 1) both;
+    animation-delay: var(--stagger-delay, 0ms);
+  }
+}
+
+@keyframes fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }

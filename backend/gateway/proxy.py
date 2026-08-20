@@ -54,8 +54,10 @@ async def proxy_project_attributes(project_id: str, request: Request) -> Respons
     methods=["POST", "OPTIONS"],
 )
 async def proxy_project_attributes_extract(project_id: str, request: Request) -> Response:
-    # Reading + parsing every PDF can take a while on a remote bucket.
-    return await _forward(request, settings.evidence_service_url, timeout=120.0)
+    # Queues a job and returns 202. The OCR, the LLM call and the per-source
+    # web fetches all happen behind the response, so the old 120s budget —
+    # which existed only to survive that work — is no longer needed.
+    return await _forward(request, settings.evidence_service_url, timeout=30.0)
 
 
 @router.api_route("/api/projects/{project_id}/catalog/lines", methods=["GET", "OPTIONS"])
@@ -85,8 +87,21 @@ async def proxy_review_decision(review_id: str, request: Request) -> Response:
     "/api/projects/{project_id}/outputs", methods=["GET", "POST", "OPTIONS"]
 )
 async def proxy_project_outputs(project_id: str, request: Request) -> Response:
-    # Generating re-derives the whole record before the QA gate runs.
-    return await _forward(request, settings.generation_service_url, timeout=120.0)
+    # POST now queues a job and returns 202 immediately, so this no longer
+    # needs a long budget — the work happens behind the response.
+    return await _forward(request, settings.generation_service_url, timeout=30.0)
+
+
+@router.api_route("/api/jobs/{job_id}", methods=["GET", "OPTIONS"])
+async def proxy_job_status(job_id: str, request: Request) -> Response:
+    """Polling endpoint for a queued operation.
+
+    Served by generation-service, but `task_jobs` is in the shared database, so
+    it can answer for a job any service started. A poll is a single indexed
+    primary-key read and must stay quick — a slow status check would defeat the
+    point of moving the work off the request path.
+    """
+    return await _forward(request, settings.generation_service_url, timeout=15.0)
 
 
 @router.api_route("/api/outputs/{output_id}/download", methods=["GET", "OPTIONS"])

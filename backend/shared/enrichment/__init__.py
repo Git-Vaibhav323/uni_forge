@@ -7,6 +7,7 @@ Stage order, each stage a module here:
     brands      brand columns + hints    → canonical manufacturer and brand
     attributes  facts + category order   → ATTRIBUTE_LABEL/VALUE/UOM triples
     descriptions facts + identity        → the five rewrites and features
+    assets      brand + part number      → the digital asset filenames
     sources     manufacturer identity    → MFR URL / Ref URL n
     pipeline    all of the above         → DeliveryRow
 

@@ -36,8 +36,9 @@ def _parse_csv(body: str) -> list[dict[str, str]]:
 
 
 def test_filename_is_derived_from_goal_and_job():
+    """Every goal delivers CSV now, so the extension no longer varies."""
     assert output_filename("product_datasheet", "prj-1042") == (
-        "product_datasheet_prj-1042.pdf"
+        "product_datasheet_prj-1042.csv"
     )
     assert output_filename("bom_generation", "prj-1042") == (
         "bom_generation_prj-1042.csv"

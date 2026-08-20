@@ -11,9 +11,13 @@ import {
 } from "lucide-react";
 import * as api from "@/lib/api";
 import { useJobStep } from "@/components/job/JobProvider";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { GenerationLoader } from "@/components/shared/GenerationLoader";
 import { CompletenessGauge } from "@/components/shared/Meters";
 import { FieldStatusBadge } from "@/components/shared/StatusBadge";
 import { DownloadOutputButton } from "@/components/job/DownloadOutputButton";
@@ -34,7 +38,7 @@ import {
   EstablishedBar,
   EvidenceCoverageChart,
   ReviewActivityChart,
-} from "./Charts";
+} from "./LazyCharts";
 
 /**
  * The report hub. This is where a finished job lives — the old Outputs list
@@ -44,6 +48,7 @@ import {
  * attributes, reviews and outputs. No analytics endpoint is called.
  */
 export function ReportDashboard({ projectId }: { projectId: string }) {
+  const toast = useToast();
   const {
     project,
     questions,
@@ -56,8 +61,6 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
     refreshAttributes,
   } = useJobStep("report");
 
-  const [generating, setGenerating] = useState(false);
-  const [generateError, setGenerateError] = useState<string>();
   const [summary, setSummary] = useState<string>();
   const [summaryLoading, setSummaryLoading] = useState(false);
 
@@ -117,21 +120,27 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
     };
   }, [output]);
 
-  async function handleGenerate() {
-    if (!project) return;
-    setGenerating(true);
-    setGenerateError(undefined);
-    try {
-      await api.generateOutput(projectId, project.goal);
-      refreshOutputs();
-      refreshProject();
-      refreshAttributes();
-    } catch (err) {
-      setGenerateError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setGenerating(false);
+  /**
+   * Printing re-derives the whole record server-side and can legitimately run
+   * for minutes on a catalog job. Three things matter here: the click is
+   * acknowledged instantly, a second click cannot fire a second generation
+   * (`useAsyncAction` guards re-entry — the old handler could), and the wait
+   * reports elapsed time rather than sitting on a disabled button.
+   */
+  const print = useAsyncAction(
+    async () => {
+      if (!project) return undefined;
+      return api.generateOutput(projectId, project.goal);
+    },
+    {
+      onSuccess: () => {
+        refreshOutputs();
+        refreshProject();
+        refreshAttributes();
+        toast.success("Report ready", "The new file is available to download.");
+      },
     }
-  }
+  );
 
   if (!project) return null;
 
@@ -200,15 +209,17 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
             <Button
               variant={output ? "secondary" : "primary"}
               size="sm"
-              disabled={generating || blocked}
-              onClick={handleGenerate}
+              icon={
+                output ? <FileOutput size={13} /> : <RefreshCw size={13} />
+              }
+              loading={print.pending}
+              loadingLabel="Printing…"
+              success={print.success}
+              successLabel="Report ready"
+              disabled={blocked}
+              onClick={() => print.run()}
             >
-              {output ? <RefreshCw size={13} /> : <FileOutput size={13} />}
-              {generating
-                ? "Printing…"
-                : output
-                ? "Print again"
-                : "Print report"}
+              {output ? "Print again" : "Print report"}
             </Button>
             <DownloadOutputButton output={output} />
             {deliveryOutput && (
@@ -240,13 +251,24 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
               Printing is disabled while holds are open.
             </p>
           )}
-          {generateError && (
-            <p className="mb-2 text-[13px] text-conflict">
-              Could not print. {generateError}
-            </p>
+
+          {print.pending && (
+            <GenerationLoader className="mb-3" elapsed={print.elapsed} />
           )}
 
-          {!output && !generateError && (
+          {print.error && (
+            <div className="mb-3">
+              <ErrorState
+                compact
+                title="The report was not printed"
+                error={print.errorDetail ?? new Error(print.error)}
+                onRetry={() => print.run()}
+                retryLabel="Print again"
+              />
+            </div>
+          )}
+
+          {!output && !print.error && !print.pending && (
             <p className="text-[13px] text-muted">
               Print the package when you are ready. It is built only from values
               that are both publishable and cited — anything else is written up

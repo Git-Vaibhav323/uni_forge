@@ -399,6 +399,11 @@ export function collectUserInputs(
 
 /** Human label for a download button, from the artifact's extension. */
 export function outputFormatLabel(filename: string): string {
+  // A catalog job's artifact is the 252-column Unilog delivery file, not a
+  // generic export — naming it plainly is how the report step stops looking
+  // like it produced the wrong thing.
+  if (filename.startsWith("delivery_format")) return "delivery CSV";
+
   const ext = filename.split(".").pop()?.toLowerCase();
   switch (ext) {
     case "pdf":

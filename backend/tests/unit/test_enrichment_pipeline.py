@@ -65,7 +65,7 @@ def test_classify_uses_rules_without_an_llm() -> None:
 
 
 def test_classify_abstains_rather_than_guessing() -> None:
-    assert classify("D519127 Heater Kit") is None
+    assert classify("ZX4411 Assorted Sundries") is None
 
 
 def test_classify_does_not_call_a_disabled_llm(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -77,7 +77,7 @@ def test_classify_does_not_call_a_disabled_llm(monkeypatch: pytest.MonkeyPatch) 
         return ""
 
     monkeypatch.setattr("shared.enrichment.classify._call_llm", _boom)
-    assert classify("D519127 Heater Kit", llm=LlmSettings(provider="off", api_key=None)) is None
+    assert classify("ZX4411 Assorted Sundries", llm=LlmSettings(provider="off", api_key=None)) is None
     assert not called
 
 
@@ -89,7 +89,7 @@ def test_llm_answer_off_the_approved_list_is_discarded(
         "shared.enrichment.classify._call_llm",
         lambda prompt, llm: '{"classpath": "Made Up>Category>Path"}',
     )
-    result = classify("D519127 Heater Kit", llm=LlmSettings(provider="gemini", api_key="k"))
+    result = classify("ZX4411 Assorted Sundries", llm=LlmSettings(provider="gemini", api_key="k"))
     assert result is None
 
 
@@ -103,7 +103,7 @@ def test_llm_answer_on_the_approved_list_is_accepted(
             '"Appliances & Consumer Electronics>Kitchen Appliances>Built-In Dishwashers"}\n```'
         ),
     )
-    result = classify("D519127 Heater Kit", llm=LlmSettings(provider="gemini", api_key="k"))
+    result = classify("ZX4411 Assorted Sundries", llm=LlmSettings(provider="gemini", api_key="k"))
     assert result is not None
     assert result.source == "llm"
     assert result.category.fine == "Dishwashers"
@@ -114,7 +114,7 @@ def test_llm_failure_falls_back_to_abstention(monkeypatch: pytest.MonkeyPatch) -
         raise RuntimeError("network down")
 
     monkeypatch.setattr("shared.enrichment.classify._call_llm", _raise)
-    assert classify("D519127 Heater Kit", llm=LlmSettings(provider="gemini", api_key="k")) is None
+    assert classify("ZX4411 Assorted Sundries", llm=LlmSettings(provider="gemini", api_key="k")) is None
 
 
 # --- brands ----------------------------------------------------------------
@@ -299,7 +299,7 @@ def test_mfr_url_is_withheld_rather_than_guessed_from_the_domain() -> None:
 
 
 def test_unclassified_row_withholds_classification_and_descriptions() -> None:
-    enriched = enrich_part(_part(desc="D519127 Heater Kit", mpn="D519127", manuf="-"))
+    enriched = enrich_part(_part(desc="ZX4411 Assorted Sundries", mpn="ZX4411", manuf="-"))
     assert enriched.status == UNCLASSIFIED
     for column in ("Dept", "Class", "Fine", "Classpath", "SHORT_DESC", "LONG_DESC1"):
         assert enriched.row.get(column) == ""
@@ -349,3 +349,136 @@ def test_pipeline_never_invents_an_attribute_value() -> None:
         value = enriched.row.get(f"ATTRIBUTE_VALUE {slot}")
         if value:
             assert value in recovered, value
+
+
+# --- description rules read off the ground truth ---------------------------
+
+
+def test_mobile_desc_drops_the_trademark_symbols_the_others_keep() -> None:
+    """Truth reads `Whirlpool, Dishwasher, …` on mobile and `Whirlpool®` on short."""
+    source = DescriptionInput(
+        item_type="Dishwasher",
+        manufacturer="Whirlpool Corporation",
+        brand="Whirlpool®",
+        series="Eco Series",
+        mpn="WDTS7024RZ",
+    )
+    built = build(source)
+
+    assert "®" not in built.mobile
+    assert "®" in built.short
+    assert "®" in built.long
+
+
+def test_mobile_desc_reproduces_the_ground_truth_whirlpool_line() -> None:
+    """`Whirlpool Corporation Whirlpool` stutters, so the manufacturer goes.
+
+    The delivered row leads with `Whirlpool` alone even though the longer lead
+    would have fitted inside 80 characters — the brand is already inside the
+    manufacturer's name. What the prefix gives up, a recovered attribute takes.
+    """
+    built = build(
+        DescriptionInput(
+            item_type="Dishwasher",
+            manufacturer="Whirlpool Corporation",
+            brand="Whirlpool®",
+            series="Eco Series",
+            mpn="WDTS7024RZ",
+            slots=tuple(build_slots([Fact(label="Mounting Type", value="Built-in")], DISHWASHER)),
+        )
+    )
+
+    assert built.mobile == "Whirlpool, Dishwasher, Eco Series, WDTS7024RZ, Built-in Mounting"
+    assert 60 <= len(built.mobile) <= 80
+
+
+def test_mobile_desc_reproduces_the_ground_truth_frigidaire_line() -> None:
+    """No stutter here, so the manufacturer stays — the other truth setting."""
+    built = build(
+        DescriptionInput(
+            item_type="Dishwasher",
+            manufacturer="Rheem Manufacturing",
+            brand="FRIGIDAIRE®",
+            series="Professional Series",
+            mpn="PDSH4816AF",
+        )
+    )
+    assert built.mobile == (
+        "Rheem Manufacturing FRIGIDAIRE, Dishwasher, Professional Series, PDSH4816AF"
+    )
+    assert 60 <= len(built.mobile) <= 80
+
+
+def test_mobile_desc_pads_from_recovered_attributes_not_from_filler() -> None:
+    """Every phrase added to reach the floor has to be a value we recovered."""
+    slots = tuple(
+        build_slots(
+            [
+                Fact(label="Voltage Rating", value="120", uom="V"),
+                Fact(label="Material", value="Stainless Steel"),
+            ],
+            DISHWASHER,
+        )
+    )
+    built = build(
+        DescriptionInput(item_type="Dishwasher", brand="GE®", mpn="PDT715SYVFS", slots=slots)
+    )
+
+    assert built.mobile == "GE, Dishwasher, PDT715SYVFS, 120 V, Stainless Steel"
+    # Still short of 60 — and reported as such rather than padded out.
+    assert "minimum" in built.violations["MOBILE_DESC"]
+
+
+def test_black_stainless_steel_compresses_to_one_token_not_two() -> None:
+    """`STAINLESS STEEL` must not claim its tail first — that costs three of forty."""
+    slots = build_slots([Fact(label="Color", value="Black Stainless Steel")], DISHWASHER)
+    built = build(DescriptionInput(item_type="Dishwasher", slots=tuple(slots)))
+    assert "BSST" in built.invoice
+    assert "BK SST" not in built.invoice
+
+
+# --- what a part ships with ------------------------------------------------
+
+
+def test_the_with_column_carries_the_feed_s_w_slash_clause() -> None:
+    enriched = enrich_part(
+        _part(
+            mpn="RK6WH",
+            desc="6' Wh Select T-Rail Kit Horiz - w/Sq Composite Balusters",
+            manuf="Fortress Railing Products (FORTR)",
+        )
+    )
+    assert enriched.row.get("With") == "With Sq Composite Balusters"
+
+
+def test_a_row_naming_no_inclusion_withholds_the_with_column() -> None:
+    enriched = enrich_part(_part())
+    assert enriched.row.get("With") == ""
+    assert enriched.row.withheld["With"]
+
+
+# --- asset naming ----------------------------------------------------------
+
+
+def test_asset_columns_follow_the_delivery_naming_convention() -> None:
+    enriched = enrich_part(_part(mpn="WDTS7024RZ", desc="WDTS7024RZ Whirlpool Dishwasher SS"))
+    assert enriched.row.get("Product Image") == "Whirlpool_WDTS7024RZ.jpg"
+    assert enriched.row.get("Specification Sheet") == (
+        "Whirlpool_WDTS7024RZ_Specification_Sheet.pdf"
+    )
+
+
+def test_an_asset_name_is_marked_unverified_not_confirmed() -> None:
+    """It says where the file should live, not that anyone has checked."""
+    enriched = enrich_part(_part(mpn="WDTS7024RZ", desc="WDTS7024RZ Whirlpool Dishwasher SS"))
+    provenance = enriched.row.provenance()["Product Image"]
+    assert provenance["source"] == "assets.convention"
+    assert provenance["confidence"] < 1.0
+
+
+def test_columns_the_convention_cannot_derive_stay_withheld() -> None:
+    """How many alternates exist, and whether the image is a photo, are facts."""
+    enriched = enrich_part(_part(mpn="WDTS7024RZ", desc="WDTS7024RZ Whirlpool Dishwasher SS"))
+    for column in ("Alternate Image 1", "Actual Image (Yes/No)"):
+        assert enriched.row.get(column) == ""
+        assert enriched.row.withheld[column]

@@ -2,65 +2,239 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  ChevronsLeft,
+  LayoutGrid,
+  Plug,
+  Plus,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiMode } from "@/lib/api";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
-const navItems = [
-  { href: "/", label: "Jobs" },
-  { href: "/projects/new", label: "Start new job" },
+interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  exact?: boolean;
+}
+
+const WORKSPACE: NavItem[] = [
+  { href: "/", label: "Jobs", icon: LayoutGrid, exact: true },
+  { href: "/projects/new", label: "Start new job", icon: Plus },
 ];
 
-export function Sidebar() {
-  const pathname = usePathname();
+/**
+ * Primary navigation.
+ *
+ * The active item is marked by an accent rail on the left edge rather than a
+ * filled block — it reads as a position indicator instead of a selected
+ * button, which is the right metaphor when there are only two destinations.
+ * The rail scales in from the centre on activation, which is a transform, so
+ * it costs nothing.
+ *
+ * Collapsing animates `width` on the aside, which is not GPU-friendly, but it
+ * happens once per user click on a container with no scrolling content — the
+ * alternative (transform + margin compensation) reflows the main column
+ * anyway. Labels fade rather than reflow so text never squashes mid-animation.
+ */
+export function Sidebar({
+  collapsed = false,
+  onToggleCollapsed,
+  onNavigate,
+  inDrawer = false,
+}: {
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  /** Called after any nav click — the mobile drawer uses it to close. */
+  onNavigate?: () => void;
+  inDrawer?: boolean;
+}) {
+  const pathname = usePathname() ?? "";
 
   return (
-    <aside className="flex w-[13.5rem] shrink-0 flex-col border-r border-line bg-panel">
-      <div className="border-b border-line px-4 py-5">
-        <p className="font-mono text-[11px] font-semibold tracking-[0.18em] text-ink">
-          FORGEDATA
-        </p>
-        <p className="mt-1 text-[12px] leading-snug text-muted">
-          Product records, cited before they leave the desk.
-        </p>
-      </div>
-
-      <nav className="flex-1 px-2 py-3">
-        {navItems.map((item) => {
-          const active =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
+    <aside
+      className={cn(
+        "flex h-full shrink-0 flex-col border-r border-line bg-panel",
+        "transition-[width] duration-panel ease-forge",
+        collapsed ? "w-[3.75rem]" : "w-[14rem]",
+        inDrawer && "w-[15rem]"
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-start justify-between gap-2 border-b border-line px-3 py-4",
+          collapsed && "px-2"
+        )}
+      >
+        <Link
+          href="/"
+          onClick={onNavigate}
+          className="min-w-0 rounded outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          <span className="flex items-center gap-2">
+            <ForgeMark />
+            <span
               className={cn(
-                "block border-l-2 px-3 py-1.5 text-[13px]",
-                active
-                  ? "border-ink font-medium text-ink"
-                  : "border-transparent text-muted hover:border-line-strong hover:text-ink"
+                "min-w-0 transition-opacity duration-micro",
+                collapsed && !inDrawer && "hidden opacity-0"
               )}
             >
-              {item.label}
-            </Link>
-          );
-        })}
+              <span className="block font-mono text-[11px] font-semibold tracking-[0.18em] text-ink">
+                FORGEDATA
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+                Evidence intelligence
+              </span>
+            </span>
+          </span>
+        </Link>
+
+        {onToggleCollapsed && !inDrawer && (
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={cn(
+              "shrink-0 rounded p-1 text-faint transition-colors duration-micro",
+              "hover:bg-hover hover:text-ink",
+              collapsed && "mx-auto"
+            )}
+          >
+            <ChevronsLeft
+              size={14}
+              className={cn(
+                "transition-transform duration-panel ease-forge",
+                collapsed && "rotate-180"
+              )}
+            />
+          </button>
+        )}
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label="Workspace">
+        {!collapsed && (
+          <p className="label-caps px-2 pb-1.5 text-faint">Workspace</p>
+        )}
+        <ul className="space-y-0.5">
+          {WORKSPACE.map((item) => (
+            <li key={item.href}>
+              <NavLink
+                item={item}
+                active={
+                  item.exact
+                    ? pathname === item.href
+                    : pathname.startsWith(item.href)
+                }
+                collapsed={collapsed && !inDrawer}
+                onNavigate={onNavigate}
+              />
+            </li>
+          ))}
+        </ul>
       </nav>
 
-      <div className="border-t border-line px-4 py-3 text-[12px] text-muted">
-        <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-faint">
-          Store
-        </p>
-        <p className="mt-1">
-          {apiMode === "mock" ? "Mock drawer (no plant DB)" : "Live API"}
-        </p>
-        <Link
-          href="/settings"
-          className="mt-2 inline-block text-[12px] text-ink underline decoration-line underline-offset-2 hover:decoration-ink"
+      <div className="border-t border-line px-2 py-2.5">
+        <NavLink
+          item={{ href: "/settings", label: "Connection", icon: Plug }}
+          active={pathname.startsWith("/settings")}
+          collapsed={collapsed && !inDrawer}
+          onNavigate={onNavigate}
+          hint={apiMode === "mock" ? "Mock" : "Live"}
+        />
+        <div
+          className={cn(
+            "mt-1 flex items-center",
+            collapsed && !inDrawer ? "justify-center" : "px-1"
+          )}
         >
-          Connection
-        </Link>
+          <ThemeToggle showLabel={!collapsed || inDrawer} />
+        </div>
       </div>
     </aside>
+  );
+}
+
+function NavLink({
+  item,
+  active,
+  collapsed,
+  onNavigate,
+  hint,
+}: {
+  item: NavItem;
+  active: boolean;
+  collapsed: boolean;
+  onNavigate?: () => void;
+  hint?: string;
+}) {
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      prefetch
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      // `title` is the tooltip when collapsed; the label is still in the DOM
+      // for screen readers either way.
+      title={collapsed ? item.label : undefined}
+      className={cn(
+        "group relative flex items-center gap-2.5 rounded px-2 py-1.5 text-[13px]",
+        "transition-colors duration-micro",
+        collapsed && "justify-center px-0",
+        active
+          ? "bg-accent-soft font-medium text-ink"
+          : "text-muted hover:bg-hover hover:text-ink"
+      )}
+    >
+      {/* The accent rail. Scales from the centre so activation reads as the
+          indicator arriving rather than the whole row repainting. */}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-r bg-accent",
+          "origin-center transition-transform duration-panel ease-forge",
+          active ? "scale-y-100" : "scale-y-0"
+        )}
+      />
+      <Icon
+        size={15}
+        strokeWidth={active ? 2.1 : 1.8}
+        className={cn("shrink-0", active ? "text-accent" : "")}
+      />
+      {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
+      {!collapsed && hint && (
+        <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-faint">
+          {hint}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+/** A struck anvil face — two bars and a spark. Drawn, not an emoji. */
+function ForgeMark() {
+  return (
+    <span
+      aria-hidden
+      className="grid h-6 w-6 shrink-0 place-items-center rounded bg-ink text-paper"
+    >
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+        <path
+          d="M2 5.5h9.5M2 10.5h7"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="square"
+        />
+        <path
+          d="M12.5 8.5 14.5 3l-4 3.2"
+          stroke="rgb(var(--accent))"
+          strokeWidth="1.7"
+          strokeLinecap="square"
+          strokeLinejoin="miter"
+        />
+      </svg>
+    </span>
   );
 }

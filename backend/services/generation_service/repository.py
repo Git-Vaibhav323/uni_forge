@@ -626,12 +626,31 @@ def _generate_delivery_format(
     return row_to_output(row)
 
 
+def project_has_catalog(db: Session, project_id: str) -> bool:
+    """True when this job was fed a catalog CSV rather than datasheets."""
+    from shared.db.models import CatalogLineRow
+
+    return bool(
+        db.scalar(
+            select(func.count()).where(CatalogLineRow.project_id == project_id)
+        )
+    )
+
+
 def generate_output(
     db: Session, project: ProjectRow, output_type: str
 ) -> OutputArtifact:
     """Print the package or record why it could not be printed."""
     if output_type == DELIVERY_FORMAT:
         return _generate_delivery_format(db, project, output_type)
+
+    # A catalog job's deliverable IS the delivery format. Its record describes a
+    # thousand different parts, so the single-product report the goal asks for
+    # would come out as one "Unidentified item" with every spec unestablished —
+    # technically honest, practically useless. The rows are right there; print
+    # those instead of a report about a product that does not exist.
+    if project_has_catalog(db, project.id):
+        return _generate_delivery_format(db, project, DELIVERY_FORMAT)
 
     excerpt_text = ""
     if project.goal == "replacement_recommendation" and replacement_job_needs_catalog(

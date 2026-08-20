@@ -170,7 +170,7 @@ def test_classify_keywords_on_real_input_rows(description: str, expected_id: str
 
 
 def test_classify_keywords_abstains_when_nothing_fires() -> None:
-    assert classify_keywords("D519127 Heater Kit") is None
+    assert classify_keywords("ZX4411 Assorted Sundries") is None
     assert classify_keywords("") is None
 
 

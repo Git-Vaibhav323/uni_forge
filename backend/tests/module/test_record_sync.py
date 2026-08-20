@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from tests.conftest import run_extract
 from shared.db.models import ProjectRow
 
 
@@ -65,7 +66,7 @@ def test_rescan_preserves_user_answers(
         json={"answer": "frontend module"},
     )
 
-    evidence_client.post(f"/api/projects/{project_id}/attributes/extract")
+    run_extract(evidence_client, project_id)
     attrs = evidence_client.get(f"/api/projects/{project_id}/attributes").json()
     part = next(a for a in attrs if a["name"] == open_q["field"])
     assert part["rawValue"] == "frontend module"

@@ -1,11 +1,17 @@
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from services.generation_service.config import settings
 from services.generation_service.routers import outputs
-from shared.db.session import configure_engine
+from shared.db.session import configure_engine, get_session_factory
+from shared.jobs_router import router as jobs_router
+from shared.task_jobs import reap_stale_jobs
 
 configure_engine(settings.database_url)
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="ForgeData Generation Service", version="0.1.0")
 
@@ -18,6 +24,33 @@ app.add_middleware(
 )
 
 app.include_router(outputs.router)
+
+
+app.include_router(jobs_router)
+
+
+@app.on_event("startup")
+def _reap_interrupted_jobs() -> None:
+    """A job left `running` by a restart can never finish — fail it now.
+
+    Without this the UI polls a row that will never move, which is the same
+    dead-interface problem the background queue exists to remove.
+
+    Housekeeping must never stop the service booting: if the table is not
+    migrated yet, or the database is briefly unreachable, that is a reason to
+    log and carry on, not to take the whole API down.
+    """
+    try:
+        db = get_session_factory()()
+    except Exception:
+        logger.warning("Skipping stale-job sweep: database not configured")
+        return
+    try:
+        reap_stale_jobs(db)
+    except Exception:
+        logger.warning("Skipping stale-job sweep", exc_info=True)
+    finally:
+        db.close()
 
 
 @app.get("/health", tags=["meta"])

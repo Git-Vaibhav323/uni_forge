@@ -93,16 +93,28 @@ export function JobContextMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label="Open job context: your inputs, question history, previous steps"
-        className="inline-flex h-8 items-center gap-1.5 border border-line bg-panel px-2.5 text-[13px] text-ink hover:border-line-strong"
+        className={
+          "inline-flex h-8 items-center gap-1.5 border bg-panel px-2.5 text-[13px] " +
+          "transition-colors duration-micro " +
+          (open
+            ? "border-accent/50 bg-accent-soft text-ink"
+            : "border-line text-ink hover:border-line-strong hover:bg-hover")
+        }
       >
-        <Menu size={15} />
+        <Menu
+          size={15}
+          className={
+            "transition-transform duration-panel ease-forge " +
+            (open ? "rotate-90" : "")
+          }
+        />
         <span className="hidden sm:inline">Context</span>
       </button>
 
       {open && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div
-            className="absolute inset-0 bg-ink/25"
+            className="absolute inset-0 animate-fade-in bg-ink/40"
             onClick={close}
             aria-hidden="true"
           />
@@ -112,7 +124,7 @@ export function JobContextMenu({
             role="dialog"
             aria-modal="true"
             aria-label="Job context"
-            className="relative flex h-full w-full flex-col border-l border-line bg-panel shadow-panel sm:w-[26rem]"
+            className="relative flex h-full w-full animate-slide-in-right flex-col border-l border-line bg-panel shadow-overlay sm:w-[26rem]"
           >
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div className="min-w-0">

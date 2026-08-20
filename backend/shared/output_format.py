@@ -8,36 +8,36 @@ from shared.output_render import RenderContext, render_csv
 
 OutputFormat = Literal["pdf", "csv"]
 
-# The Unilog delivery format: one row per catalog part, 252 columns wide.
-# Not a job report — it is built from `catalog_lines`, not from the job's field
-# record, so it takes its own path through generation.
+# The Unilog delivery format: 252 columns wide, one row per product.
+#
+# This is now the shape of *every* deliverable, not a special case for catalog
+# feeds. A job that reads one datasheet and a job that ingests a thousand-row
+# feed both hand the client the same schema — which is the point of having a
+# delivery contract at all. Rows differ, columns never do.
 DELIVERY_FORMAT = "delivery_format"
 
-# Tabular exports — one row per field or BOM line.
+# Every goal delivers CSV. The PDF renderer is still in the tree
+# (`shared/output_pdf.py`) and still tested, but nothing routes to it: a
+# narrative PDF cannot carry the 252 columns the contract requires.
 CSV_GOALS: frozenset[str] = frozenset(
     {
+        "product_configuration",
         "bom_generation",
         "technical_quotation",
-        DELIVERY_FORMAT,
-    }
-)
-
-# Narrative reports — PDF for sharing and archival.
-PDF_GOALS: frozenset[str] = frozenset(
-    {
-        "product_configuration",
         "product_datasheet",
         "installation_package",
         "replacement_recommendation",
         "rfq_response",
+        DELIVERY_FORMAT,
     }
 )
 
+PDF_GOALS: frozenset[str] = frozenset()
+
 
 def format_for_goal(goal: str) -> OutputFormat:
-    if goal in CSV_GOALS:
-        return "csv"
-    return "pdf"
+    """Always CSV. Kept as a function so the seam survives if that changes."""
+    return "csv"
 
 
 def output_extension(goal: str) -> str:
@@ -55,12 +55,25 @@ def output_filename(goal: str, project_id: str) -> str:
 
 
 def render_artifact(context: RenderContext) -> tuple[bytes, str, str]:
-    """Return (body bytes, filename, content type) for the job goal."""
+    """Return (body bytes, filename, content type) for the job goal.
+
+    Every goal renders the 252-column delivery format, built from the record
+    the QA gate just approved. `render_csv`'s narrow per-goal shapes are still
+    exported for tests and for anyone who wants a lean export, but they are no
+    longer what a job delivers.
+    """
+    from shared.delivery_format import render_delivery_csv_bytes
+    from shared.record_delivery import delivery_rows_for_record
+
+    rows = delivery_rows_for_record(
+        project_name=context.project_name,
+        established=context.established,
+        withheld=context.withheld,
+        catalog_products=context.catalog_products,
+    )
     filename = output_filename(context.goal, context.project_id)
-    if format_for_goal(context.goal) == "csv":
-        body = render_csv(context).encode("utf-8")
-        return body, filename, content_type_for_goal(context.goal)
-
-    from shared.output_pdf import render_pdf
-
-    return render_pdf(context), filename, content_type_for_goal(context.goal)
+    return (
+        render_delivery_csv_bytes(rows),
+        filename,
+        content_type_for_goal(context.goal),
+    )

@@ -9,10 +9,10 @@ input columns are excluded because copying them is not enrichment.
 
 | Outcome | Count | Share |
 | --- | ---: | ---: |
-| Exact match | 46 |  38.3% |
+| Exact match | 50 |  41.7% |
 | Close (punctuation/symbol only) | 0 |   0.0% |
 | Wrong value | 11 |   9.2% |
-| Not produced (abstained) | 63 |  52.5% |
+| Not produced (abstained) | 59 |  49.2% |
 
 ### Columns we got right
 
@@ -38,8 +38,10 @@ input columns are excluded because copying them is not enrichment.
 | Classpath | 2 | 0 |
 | Dept | 2 | 0 |
 | Fine | 2 | 0 |
+| Product Image | 2 | 0 |
 | Product Name | 2 | 0 |
 | SKU - MY_PART_NUMBER | 2 | 0 |
+| Specification Sheet | 2 | 0 |
 | ATTRIBUTE_VALUE 14 | 1 | 0 |
 | MANUFACTURER_NAME | 1 | 0 |
 
@@ -56,7 +58,7 @@ input columns are excluded because copying them is not enrichment.
 
 ### Columns the truth fills and we abstain on
 
-43 columns, 63 cells.
+41 columns, 59 cells.
 
 | Column | Missed |
 | --- | ---: |
@@ -77,15 +79,15 @@ input columns are excluded because copying them is not enrichment.
 | Actual Image (Yes/No) | 2 |
 | MFR URL | 2 |
 | PART_NUMBER | 2 |
-| Product Image | 2 |
-| Specification Sheet | 2 |
 | With | 2 |
 | ATTRIBUTE_UOM 10 | 1 |
 | ATTRIBUTE_VALUE 11 | 1 |
 | ATTRIBUTE_VALUE 3 | 1 |
 | Alternate Image 1 | 1 |
 | Alternate Image 2 | 1 |
-| …18 more | |
+| Alternate Image 3 | 1 |
+| Alternate Image 4 | 1 |
+| …16 more | |
 
 ## Character-limit compliance
 
@@ -101,24 +103,24 @@ Rows processed: **1000**
 
 | Measure | Count | Share |
 | --- | ---: | ---: |
-| Classified | 912 |  91.2% |
+| Classified | 999 |  99.9% |
 | Manufacturer resolved | 895 |  89.5% |
 | Brand resolved | 902 |  90.2% |
-| MOBILE_DESC built | 912 |  91.2% |
-| INVOICE_DESC built | 912 |  91.2% |
-| SHORT_DESC built | 912 |  91.2% |
-| LONG_DESC1 built | 912 |  91.2% |
-| RETAIL_DESC built | 912 |  91.2% |
+| MOBILE_DESC built | 999 |  99.9% |
+| INVOICE_DESC built | 999 |  99.9% |
+| SHORT_DESC built | 999 |  99.9% |
+| LONG_DESC1 built | 999 |  99.9% |
+| RETAIL_DESC built | 999 |  99.9% |
 
-Mean column fill: **10.8%** of 252 columns.
+Mean column fill: **12.2%** of 252 columns.
 
 | Row status | Count | Share |
 | --- | ---: | ---: |
-| enriched | 413 |  41.3% |
-| partial | 396 |  39.6% |
-| needs_review | 103 |  10.3% |
-| unclassified | 88 |   8.8% |
+| enriched | 550 |  55.0% |
+| partial | 334 |  33.4% |
+| needs_review | 115 |  11.5% |
+| unclassified | 1 |   0.1% |
 
 Character-limit violations across the feed:
 
-- MOBILE_DESC: 438 rows (43.8%)
+- MOBILE_DESC: 393 rows (39.3%)

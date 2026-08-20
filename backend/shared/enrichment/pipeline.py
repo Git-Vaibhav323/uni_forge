@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from shared.catalog_parser import CatalogPart
 from shared.delivery_format import DeliveryRow
+from shared.enrichment import assets as asset_stage
 from shared.enrichment import attributes as attribute_stage
 from shared.enrichment import brands as brand_stage
 from shared.enrichment import descriptions as description_stage
@@ -44,9 +45,14 @@ _UNSOURCEABLE: dict[str, str] = {
     "Prop 65": "requires the manufacturer's compliance statement",
     "Standard/Approvals": "requires the manufacturer's certification listing",
     "Warranty": "requires the manufacturer's warranty terms",
-    "Product Image": "no digital asset library connected",
     "SDS": "no safety data sheet source connected",
-    "Specification Sheet": "no document library connected",
+    # How many alternates a part has is a fact about the asset library, not
+    # something the naming convention can derive — see `assets.py`.
+    "Alternate Image 1": "no digital asset library connected",
+    "Alternate Image 2": "no digital asset library connected",
+    "Alternate Image 3": "no digital asset library connected",
+    "Alternate Image 4": "no digital asset library connected",
+    "Actual Image (Yes/No)": "nobody has opened the image to say whether it is a photo",
 }
 
 
@@ -140,12 +146,14 @@ def enrich_part(
             manufacturer=resolution.manufacturer_name,
             series=_series(scanned),
             mpn=part.mfg_part_num or scanned.part_number,
-            with_clause=None,
+            with_clause=scanned.with_text,
             slots=tuple(slots),
         )
     )
     result.descriptions = descriptions
     _write_descriptions(row, descriptions)
+    _write_with(row, scanned)
+    _write_assets(row, part, resolution)
 
     _write_withheld(row)
     result.status = _status(result)
@@ -274,6 +282,35 @@ def _write_descriptions(row: DeliveryRow, built: description_stage.DescriptionSe
 
     if built.features:
         row.set_features(built.features, source="descriptions", confidence=0.7)
+
+
+def _write_with(row: DeliveryRow, scanned: TokenScan) -> None:
+    """`With` carries what the row says ships with the part, `w/…` in the feed."""
+    if scanned.with_text:
+        row.set("With", scanned.with_text, source="tokens.with_clause", confidence=0.8)
+    else:
+        row.withhold("With", "the description names nothing shipping with the part")
+
+
+def _write_assets(
+    row: DeliveryRow,
+    part: CatalogPart,
+    resolution: brand_stage.BrandResolution,
+) -> None:
+    """Name the product image and spec sheet from the delivery naming convention."""
+    names = asset_stage.asset_names(resolution.brand_name, part.mfg_part_num)
+    if not names:
+        for column in ("Product Image", "Specification Sheet"):
+            row.withhold(column, "no resolved brand to build an asset name from")
+        return
+
+    for column, filename in names.items():
+        row.set(
+            column,
+            filename,
+            source="assets.convention",
+            confidence=asset_stage.CONVENTION_CONFIDENCE,
+        )
 
 
 def _write_withheld(row: DeliveryRow) -> None:

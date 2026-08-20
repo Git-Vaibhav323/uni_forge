@@ -1,15 +1,21 @@
 "use client";
 
-import { useState } from "react";
 import { Download } from "lucide-react";
 import * as api from "@/lib/api";
 import type { OutputArtifact } from "@/lib/types";
 import { outputFormatLabel } from "@/lib/analytics";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
 
 /**
  * Downloads an artifact and names the format it is about to hand over, so the
  * button never says just "Download" without saying of what.
+ *
+ * The fetch pulls the whole file into a blob before the browser save dialog
+ * appears, which on a 250-column delivery CSV is a real wait. The button
+ * therefore reports its own pending state and refuses a second click — two
+ * clicks used to mean two full downloads of the same file.
  */
 export function DownloadOutputButton({
   output,
@@ -22,43 +28,41 @@ export function DownloadOutputButton({
   variant?: "primary" | "secondary";
   labelPrefix?: string;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const toast = useToast();
+  const download = useAsyncAction(
+    async () => {
+      if (!output) return;
+      await api.downloadOutput(output);
+    },
+    {
+      onError: (err) => {
+        toast.error(
+          "Download failed",
+          err instanceof Error ? err.message : String(err)
+        );
+      },
+    }
+  );
 
   if (!output?.downloadUrl) return null;
 
   const label = outputFormatLabel(output.filename);
 
-  async function handleClick() {
-    if (!output) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await api.downloadOutput(output);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <div className="flex flex-col items-end">
-      <Button
-        variant={variant}
-        size={size}
-        disabled={busy}
-        onClick={handleClick}
-        aria-label={`${labelPrefix} ${label}: ${output.filename}`}
-      >
-        <Download size={14} />
-        {busy ? "Downloading…" : `${labelPrefix} ${label}`}
-      </Button>
-      {error && (
-        <p className="mt-1 max-w-xs text-right text-[11px] text-conflict">
-          {error}
-        </p>
-      )}
-    </div>
+    <Button
+      variant={variant}
+      size={size}
+      icon={<Download size={14} />}
+      loading={download.pending}
+      loadingLabel={
+        download.elapsed >= 3 ? `Preparing… ${download.elapsed}s` : "Preparing…"
+      }
+      success={download.success}
+      successLabel="Saved"
+      onClick={() => download.run()}
+      aria-label={`${labelPrefix} ${label}: ${output.filename}`}
+    >
+      {`${labelPrefix} ${label}`}
+    </Button>
   );
 }

@@ -31,25 +31,34 @@ import type {
  * table, so the numbers are readable without seeing the picture.
  */
 
+// Recharts paints SVG fill/stroke attributes, not classes, so it cannot use
+// Tailwind tokens directly. `rgb(var(--x))` resolves against the same CSS
+// variables the rest of the app uses, which means these follow the theme
+// instead of staying light-mode when the page goes dark — the old hardcoded
+// hexes were the one place dark mode would have visibly broken.
 const TOKEN: Record<Slice["tone"], string> = {
-  verified: "#2F6E4E",
-  review: "#A75A0A",
-  conflict: "#9A2E2E",
-  missing: "#C7C3B6",
-  accent: "#1F5AA6",
+  verified: "rgb(var(--verified))",
+  review: "rgb(var(--review))",
+  conflict: "rgb(var(--conflict))",
+  missing: "rgb(var(--line-strong))",
+  accent: "rgb(var(--accent))",
 };
 
 const AXIS = {
-  stroke: "#9C998E",
+  stroke: "rgb(var(--faint))",
   fontSize: 11,
-  fontFamily: "var(--font-plex-mono)",
+  fontFamily: "var(--font-mono)",
 };
 
+const CURSOR_FILL = "rgb(var(--hover))";
+
 const tooltipStyle = {
-  background: "#FBFAF6",
-  border: "1px solid #DEDBD1",
+  background: "rgb(var(--panel))",
+  border: "1px solid rgb(var(--line))",
   borderRadius: 3,
   fontSize: 12,
+  color: "rgb(var(--ink))",
+  boxShadow: "var(--shadow-overlay)",
 } as const;
 
 function Figure({
@@ -117,7 +126,7 @@ export function CompletenessDonut({
               verticalAlign="bottom"
               height={24}
               formatter={(value) => (
-                <span style={{ fontSize: 12, color: "#6B6960" }}>{value}</span>
+                <span style={{ fontSize: 12, color: "rgb(var(--muted))" }}>{value}</span>
               )}
             />
           </PieChart>
@@ -142,10 +151,10 @@ export function EstablishedBar({ data }: { data: EstablishedBreakdown }) {
           <BarChart data={data.rows} layout="vertical" barSize={26}>
             <XAxis type="number" allowDecimals={false} {...AXIS} />
             <YAxis type="category" dataKey="name" hide />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#EDECE7" }} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: CURSOR_FILL }} />
             <Legend
               formatter={(value) => (
-                <span style={{ fontSize: 12, color: "#6B6960" }}>{value}</span>
+                <span style={{ fontSize: 12, color: "rgb(var(--muted))" }}>{value}</span>
               )}
             />
             <Bar
@@ -185,7 +194,7 @@ export function EvidenceCoverageChart({
           <BarChart data={data} barSize={28}>
             <XAxis dataKey="name" {...AXIS} interval={0} />
             <YAxis allowDecimals={false} {...AXIS} width={28} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#EDECE7" }} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: CURSOR_FILL }} />
             <Bar
               dataKey="count"
               name="Sources"
@@ -214,10 +223,10 @@ export function ReviewActivityChart({ data }: { data: ReviewActivityRow[] }) {
           <BarChart data={data} barSize={24}>
             <XAxis dataKey="name" {...AXIS} interval={0} />
             <YAxis allowDecimals={false} {...AXIS} width={28} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#EDECE7" }} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: CURSOR_FILL }} />
             <Legend
               formatter={(value) => (
-                <span style={{ fontSize: 12, color: "#6B6960" }}>{value}</span>
+                <span style={{ fontSize: 12, color: "rgb(var(--muted))" }}>{value}</span>
               )}
             />
             <Bar

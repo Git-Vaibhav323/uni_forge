@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from tests.conftest import print_report
 from services.evidence_service.repository import run_extraction
 from shared.db.models import DocumentRow, ProjectRow
 from shared.delivery_format import DELIVERY_COLUMNS
@@ -23,7 +24,7 @@ SAMPLE_CSV = b"""Mfg_Part_Num,Part_Desc,E1_Brand,Unilog_Brand,DIB_Brand,Part_Man
 DCB518ASTS06G,"DCB518ASTS06G Diablo 1/2""x18"" - Sanding Belt 6pc",-- Unbranded --,-- No Unilog Brand --,-- No DIB Brand --,Freud Inc (2435)
 WDTS7024RZ,WDTS7024RZ Dishwasher SS - Display Only,-- Unbranded --,-- No Unilog Brand --,-- No DIB Brand --,Appliance Dealers Cooperative (APPDE)
 564922,564922 60W Led BA11 50k 3pk,-- Unbranded --,-- No Unilog Brand --,Philips,Phillips Lighting (5831)
-D519127,D519127 Heater Kit,-- Unbranded --,-- No Unilog Brand --,-- No DIB Brand --,-
+ZX4411,ZX4411 Assorted Sundries,-- Unbranded --,-- No Unilog Brand --,-- No DIB Brand --,-
 """
 
 PROJECT_ID = "prj-cat-api"
@@ -98,7 +99,7 @@ def test_an_unclassifiable_row_says_so_rather_than_guessing(
     evidence_client: TestClient, seeded_catalog: str
 ) -> None:
     body = evidence_client.get(f"/api/projects/{seeded_catalog}/catalog/lines").json()
-    line = next(item for item in body["lines"] if item["mfgPartNum"] == "D519127")
+    line = next(item for item in body["lines"] if item["mfgPartNum"] == "ZX4411")
 
     assert line["status"] == "unclassified"
     assert line["classpath"] is None
@@ -126,7 +127,7 @@ def test_catalog_lines_filter_by_status(
     ).json()
 
     assert body["total"] == 1
-    assert body["lines"][0]["mfgPartNum"] == "D519127"
+    assert body["lines"][0]["mfgPartNum"] == "ZX4411"
 
 
 def test_catalog_lines_404_on_unknown_project(evidence_client: TestClient) -> None:
@@ -147,18 +148,15 @@ def test_enrich_endpoint_recomputes_and_is_idempotent(
 # --- delivery CSV ----------------------------------------------------------
 
 
-def _generate(generation_client: TestClient, project_id: str):
-    return generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "delivery_format"}
-    )
+def _generate(generation_client: TestClient, project_id: str) -> dict:
+    """Queue the delivery export and return the finished artifact."""
+    return print_report(generation_client, project_id, "delivery_format")
 
 
 def test_delivery_csv_has_252_columns_and_one_row_per_part(
     generation_client: TestClient, seeded_catalog: str
 ) -> None:
-    created = _generate(generation_client, seeded_catalog)
-    assert created.status_code == 200
-    artifact = created.json()
+    artifact = _generate(generation_client, seeded_catalog)
     assert artifact["status"] == "generated"
 
     download = generation_client.get(artifact["downloadUrl"])
@@ -174,7 +172,7 @@ def test_delivery_csv_has_252_columns_and_one_row_per_part(
 def test_delivery_csv_carries_the_enrichment(
     generation_client: TestClient, seeded_catalog: str
 ) -> None:
-    artifact = _generate(generation_client, seeded_catalog).json()
+    artifact = _generate(generation_client, seeded_catalog)
     text = generation_client.get(artifact["downloadUrl"]).text
     rows = {row["Mfg_Part_Num"]: row for row in csv.DictReader(StringIO(text))}
 
@@ -189,7 +187,7 @@ def test_withheld_columns_are_empty_in_the_delivered_file(
     generation_client: TestClient, seeded_catalog: str
 ) -> None:
     """Whatever the pipeline declined to source must not appear in the export."""
-    artifact = _generate(generation_client, seeded_catalog).json()
+    artifact = _generate(generation_client, seeded_catalog)
     text = generation_client.get(artifact["downloadUrl"]).text
 
     for row in csv.DictReader(StringIO(text)):
@@ -201,19 +199,19 @@ def test_unclassified_rows_still_ship_with_their_feed_columns(
     generation_client: TestClient, seeded_catalog: str
 ) -> None:
     """Dropping a row would silently shorten the client's file."""
-    artifact = _generate(generation_client, seeded_catalog).json()
+    artifact = _generate(generation_client, seeded_catalog)
     text = generation_client.get(artifact["downloadUrl"]).text
     rows = {row["Mfg_Part_Num"]: row for row in csv.DictReader(StringIO(text))}
 
-    assert "D519127" in rows
-    assert rows["D519127"]["Part_Desc"] == "D519127 Heater Kit"
-    assert rows["D519127"]["Classpath"] == ""
+    assert "ZX4411" in rows
+    assert rows["ZX4411"]["Part_Desc"] == "ZX4411 Assorted Sundries"
+    assert rows["ZX4411"]["Classpath"] == ""
 
 
 def test_qa_notes_report_what_needs_attention(
     generation_client: TestClient, seeded_catalog: str
 ) -> None:
-    notes = _generate(generation_client, seeded_catalog).json()["qaNotes"]
+    notes = _generate(generation_client, seeded_catalog)["qaNotes"]
     assert any("4 catalog rows exported" in note for note in notes)
     assert any("could not be classified" in note for note in notes)
 
@@ -231,7 +229,7 @@ def test_generating_with_no_catalog_rows_is_blocked_not_faked(
     db_session.add(project)
     db_session.commit()
 
-    artifact = _generate(generation_client, "prj-empty-cat").json()
+    artifact = _generate(generation_client, "prj-empty-cat")
     assert artifact["status"] == "qa_failed"
     assert artifact["downloadUrl"] is None
     assert any("No catalog rows" in note for note in artifact["qaNotes"])
@@ -285,3 +283,71 @@ def test_full_seed_feed_enriches_every_row(db_session: Session, monkeypatch) -> 
     # regression in the taxonomy shows up as a failing test.
     assert summary.classified >= 800
     assert summary.brand_resolved >= 800
+
+
+# --- the report step on a catalog job --------------------------------------
+
+
+def test_a_catalog_job_report_is_the_delivery_format(
+    generation_client: TestClient, seeded_catalog: str
+) -> None:
+    """Asking for the job's own goal must not yield a single-product BOM.
+
+    A catalog job's record describes a thousand different parts, so the
+    goal-shaped report comes out as one "Unidentified item" with every spec
+    unestablished. The rows are right there — print those.
+    """
+    artifact = print_report(generation_client, seeded_catalog, "bom_generation")
+
+    assert artifact["type"] == "delivery_format"
+    assert artifact["filename"].startswith("delivery_format")
+    assert artifact["status"] == "generated"
+
+    rows = list(csv.reader(StringIO(generation_client.get(artifact["downloadUrl"]).text)))
+    assert rows[0] == list(DELIVERY_COLUMNS)
+    assert len(rows) == 5
+
+
+def test_the_empty_goal_default_also_routes_to_delivery_format(
+    generation_client: TestClient, seeded_catalog: str
+) -> None:
+    """The Report button posts no type and falls back to the project goal."""
+    artifact = print_report(generation_client, seeded_catalog, "")
+
+    assert artifact["type"] == "delivery_format"
+
+
+def test_a_catalog_job_produces_one_artifact_not_two(
+    generation_client: TestClient, seeded_catalog: str
+) -> None:
+    """Report and Catalog must not leave the user choosing between two files."""
+    generation_client.post(
+        f"/api/projects/{seeded_catalog}/outputs", json={"type": "bom_generation"}
+    )
+    generation_client.post(
+        f"/api/projects/{seeded_catalog}/outputs", json={"type": "delivery_format"}
+    )
+
+    outputs = generation_client.get(f"/api/projects/{seeded_catalog}/outputs").json()
+    assert len(outputs) == 1
+    assert outputs[0]["type"] == "delivery_format"
+
+
+def test_a_non_catalog_job_still_gets_its_goal_report(
+    generation_client: TestClient, db_session: Session
+) -> None:
+    """The override is scoped to catalog jobs — datasheet jobs are untouched."""
+    project = ProjectRow(
+        id="prj-no-catalog",
+        name="Gate valve",
+        goal="bom_generation",
+        category="physical_product",
+        status="draft",
+    )
+    db_session.add(project)
+    db_session.commit()
+
+    artifact = print_report(generation_client, "prj-no-catalog", "bom_generation")
+
+    assert artifact["type"] == "bom_generation"
+    assert not artifact["filename"].startswith("delivery_format")

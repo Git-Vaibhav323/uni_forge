@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import * as api from "@/lib/api";
 import { useJobStep } from "@/components/job/JobProvider";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { QuestionCard } from "@/components/questions/QuestionCard";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Progress } from "@/components/ui/Progress";
+import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { RunningOperation } from "@/components/shared/RunningOperation";
+import { Skeleton, SkeletonText } from "@/components/ui/Skeleton";
 import { stepHref } from "@/lib/workflow";
 
 /**
@@ -24,9 +28,9 @@ export default function QuestionsStepPage({
   params: { projectId: string };
 }) {
   const { projectId } = params;
+  const toast = useToast();
   const { project, questions, workflow, refreshQuestions, refreshProject } =
     useJobStep("questions");
-  const [submitting, setSubmitting] = useState(false);
 
   const loading = questions === undefined;
   const openQuestion = workflow.openQuestion;
@@ -41,20 +45,37 @@ export default function QuestionsStepPage({
       ? `${answered} answered`
       : "Questions";
 
-  async function handleAnswer(answer: string) {
-    if (!openQuestion) return;
-    setSubmitting(true);
-    try {
-      await api.answerQuestion(projectId, openQuestion.id, answer);
-    } catch {
-      // The answer may have persisted despite a gateway timeout — re-read
-      // rather than guessing which side won.
-    } finally {
-      refreshQuestions();
-      refreshProject();
-      setSubmitting(false);
+  /**
+   * Answering used to swallow its own failure in a bare `catch {}`, then
+   * refresh anyway — so a rejected answer looked exactly like an accepted one
+   * and the user moved on believing it was recorded. The write is not
+   * idempotent, so it is never retried automatically; `api.answerQuestion`
+   * already re-reads on a gateway timeout to settle which side won, and
+   * anything left over is shown here.
+   */
+  const answer = useAsyncAction(
+    async (text: string) => {
+      if (!openQuestion) return undefined;
+      return api.answerQuestion(projectId, openQuestion.id, text);
+    },
+    {
+      successMs: 0,
+      onSuccess: () => {
+        refreshQuestions();
+        refreshProject();
+      },
+      onError: () => {
+        // The record may still have moved on the server; re-read so the screen
+        // shows what is actually stored rather than what we hoped.
+        refreshQuestions();
+        refreshProject();
+        toast.error(
+          "Your answer was not saved",
+          "Nothing was recorded for this question. Try again."
+        );
+      },
     }
-  }
+  );
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -74,8 +95,34 @@ export default function QuestionsStepPage({
         />
       </div>
 
+      {answer.error && (
+        <ErrorState
+          title="That answer didn't save"
+          error={answer.errorDetail ?? new Error(answer.error)}
+          onRetry={answer.reset}
+          retryLabel="Dismiss"
+        />
+      )}
+
+      {answer.pending && answer.elapsed >= 3 && (
+        <RunningOperation
+          label="Saving your answer"
+          elapsed={answer.elapsed}
+          slowAfter={3}
+          hint="The desk is recording the answer and working out what to ask next."
+        />
+      )}
+
       {loading && (
-        <p className="font-mono text-[11px] text-faint">Loading questions…</p>
+        <div className="border border-line bg-panel p-5">
+          <Skeleton className="mb-3 h-3 w-40" />
+          <Skeleton className="mb-2 h-4 w-3/4" />
+          <SkeletonText lines={2} className="mb-4" />
+          <div className="grid gap-2">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        </div>
       )}
 
       {!loading && openQuestion && (
@@ -83,15 +130,15 @@ export default function QuestionsStepPage({
           <QuestionCard
             key={openQuestion.id}
             question={openQuestion}
-            onAnswer={handleAnswer}
-            submitting={submitting}
+            onAnswer={(text) => answer.run(text)}
+            submitting={answer.pending}
           />
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] text-muted">
               Questions adapt to your uploads and goal — one at a time, as many
               as needed to close gaps.
             </p>
-            <Link href={stepHref(projectId, "evidence")}>
+            <Link href={stepHref(projectId, "evidence")} prefetch>
               <Button variant="secondary" size="sm">
                 Skip ahead to evidence <ArrowRight size={13} />
               </Button>
@@ -118,7 +165,7 @@ export default function QuestionsStepPage({
             />
           </Card>
           <div className="flex justify-end">
-            <Link href={stepHref(projectId, "evidence")}>
+            <Link href={stepHref(projectId, "evidence")} prefetch>
               <Button variant="primary">
                 Continue to evidence <ArrowRight size={14} />
               </Button>

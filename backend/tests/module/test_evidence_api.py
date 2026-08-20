@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from tests.conftest import extract_attributes, run_extract
 from shared.db.models import DocumentRow, ProjectRow
 
 DATASHEET_A = """Meridian Flow Controls
@@ -88,9 +89,7 @@ def test_extract_cites_fields_and_flags_conflict(
     evidence_client: TestClient, db_session: Session
 ) -> None:
     project_id = _seed(db_session)
-    resp = evidence_client.post(f"/api/projects/{project_id}/attributes/extract")
-    assert resp.status_code == 200
-    attrs = {a["name"]: a for a in resp.json()}
+    attrs = {a["name"]: a for a in extract_attributes(evidence_client, project_id)}
 
     model = attrs["model"]
     assert model["rawValue"] == "MFC-GV-100"
@@ -114,8 +113,8 @@ def test_extract_is_idempotent(
     evidence_client: TestClient, db_session: Session
 ) -> None:
     project_id = _seed(db_session)
-    first = evidence_client.post(f"/api/projects/{project_id}/attributes/extract").json()
-    second = evidence_client.post(f"/api/projects/{project_id}/attributes/extract").json()
+    first = extract_attributes(evidence_client, project_id)
+    second = extract_attributes(evidence_client, project_id)
     assert len(first) == len(second)
     # a re-scan replaces rows, it does not accumulate duplicates
     stored = evidence_client.get(f"/api/projects/{project_id}/attributes").json()
@@ -160,9 +159,9 @@ def test_extract_from_web_document(
     )
     db_session.commit()
 
-    resp = evidence_client.post("/api/projects/prj-evweb/attributes/extract")
-    assert resp.status_code == 200
-    attrs = {a["name"]: a for a in resp.json()}
+    attrs = {
+        a["name"]: a for a in extract_attributes(evidence_client, "prj-evweb")
+    }
     assert attrs["model"]["rawValue"] == "WEB-99"
     assert attrs["model"]["status"] == "known"
     assert attrs["model"]["evidence"][0]["documentType"] == "web"

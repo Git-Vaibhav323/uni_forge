@@ -164,9 +164,24 @@ def test_coverage_reflects_filled_columns() -> None:
 
 def test_csv_cell_neutralises_formula_injection() -> None:
     assert csv_cell("=cmd|'/c calc'!A1") == "'=cmd|'/c calc'!A1"
-    assert csv_cell("-1/2 in") == "'-1/2 in"
-    assert csv_cell("1/2 in") == "1/2 in"
+    assert csv_cell("@SUM(A1)") == "'@SUM(A1)"
+    # Signed payloads still get escaped — the formula syntax gives them away.
+    assert csv_cell("-2+3+cmd|'/c calc'!A0") == "'-2+3+cmd|'/c calc'!A0"
+    assert csv_cell("+SUM(A1)") == "'+SUM(A1)"
     assert csv_cell(None) == ""
+
+
+def test_csv_cell_leaves_signed_catalogue_text_alone() -> None:
+    """The guard must not rewrite the data it is guarding.
+
+    `-- Unbranded --` fills three columns on nearly every row and `-1/2 in` is
+    an ordinary dimension; the ground-truth delivery file writes both bare.
+    Escaping them would corrupt every row to stop an attack that isn't there.
+    """
+    assert csv_cell("-- Unbranded --") == "-- Unbranded --"
+    assert csv_cell("-- No Unilog Brand --") == "-- No Unilog Brand --"
+    assert csv_cell("-1/2 in") == "-1/2 in"
+    assert csv_cell("1/2 in") == "1/2 in"
 
 
 def test_written_file_has_no_blank_rows_in_text_mode(tmp_path: Path) -> None:

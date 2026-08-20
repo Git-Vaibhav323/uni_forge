@@ -2,17 +2,43 @@ from __future__ import annotations
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 _engine = None
 _SessionLocal = None
 
 
+def use_engine(engine: Engine) -> None:
+    """Bind the session factory to an engine that already exists.
+
+    Background jobs open their own session — the request that queued them has
+    already returned and closed its own — so they resolve the factory at
+    runtime rather than receiving a session. That makes this seam necessary:
+    without it a test cannot point the worker at the same database it asserts
+    against, and background work would be untestable.
+    """
+    global _engine, _SessionLocal
+    _engine = engine
+    _SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
+
+
 def configure_engine(database_url: str) -> None:
     global _engine, _SessionLocal
     kwargs: dict = {"pool_pre_ping": True}
-    if database_url.startswith("postgresql"):
+    if database_url.endswith(":memory:"):
+        # Every new connection to `:memory:` gets its own empty database, so a
+        # pooled engine silently hands out blank schemas. One shared connection
+        # is the only configuration where in-memory SQLite behaves like a
+        # database at all.
+        kwargs.update(
+            {
+                "connect_args": {"check_same_thread": False},
+                "poolclass": StaticPool,
+            }
+        )
+    elif database_url.startswith("postgresql"):
         kwargs.update(
             {
                 "pool_size": 5,

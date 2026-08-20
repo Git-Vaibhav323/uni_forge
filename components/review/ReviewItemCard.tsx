@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { AlertTriangle, GitMerge, ShieldAlert, Copy, Unlink } from "lucide-react";
 import type { IssueType, ReviewItem, Severity } from "@/lib/types";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { ReviewStatusBadge } from "@/components/shared/StatusBadge";
+import { ErrorState } from "@/components/shared/ErrorState";
 import { cn } from "@/lib/utils";
 
 const issueIcon: Record<IssueType, typeof AlertTriangle> = {
@@ -44,7 +46,6 @@ export function ReviewItemCard({
 }) {
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(item.proposedValue ?? "");
-  const [submitting, setSubmitting] = useState(false);
   const Icon = issueIcon[item.issueType];
   // A conflict can also be a bulk fix: the backend sets affectedProducts when
   // sibling jobs carry the same wrong value, without mislabelling the issue.
@@ -54,16 +55,28 @@ export function ReviewItemCard({
   // its action buttons (the Review page also lists it under pending).
   const decided = item.status !== "pending" && item.status !== "unresolved";
 
-  async function decide(
+  /**
+   * A decision is the most consequential write in the app — it can rewrite a
+   * value across sibling jobs when `propagate` is set. It used to run inside a
+   * `try/finally` with no `catch`, so a rejected decision cleared the busy flag
+   * and left no trace: the card looked untouched and the hold silently stayed
+   * open. Now a failure is stated on the card and the action can be retried.
+   */
+  const decision = useAsyncAction(
+    async (
+      action: "approve" | "edit" | "reject" | "unresolved",
+      value?: string
+    ) => onDecide({ action, value, propagate: isBulk }),
+    { successMs: 0 }
+  );
+
+  const submitting = decision.pending;
+
+  function decide(
     action: "approve" | "edit" | "reject" | "unresolved",
     value?: string
   ) {
-    setSubmitting(true);
-    try {
-      await onDecide({ action, value, propagate: isBulk });
-    } finally {
-      setSubmitting(false);
-    }
+    decision.run(action, value);
   }
 
   return (
@@ -122,6 +135,18 @@ export function ReviewItemCard({
         </div>
       )}
 
+      {decision.error && (
+        <div className="mb-3">
+          <ErrorState
+            compact
+            title="That decision was not recorded"
+            error={decision.errorDetail ?? new Error(decision.error)}
+            onRetry={decision.reset}
+            retryLabel="Dismiss"
+          />
+        </div>
+      )}
+
       {!decided && (
         <>
           {editing ? (
@@ -131,10 +156,21 @@ export function ReviewItemCard({
                 onChange={(e) => setEditValue(e.target.value)}
                 className="flex-1"
               />
-              <Button size="sm" variant="primary" disabled={submitting} onClick={() => decide("edit", editValue)}>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={submitting}
+                loadingLabel="Saving…"
+                onClick={() => decide("edit", editValue)}
+              >
                 Save value
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={submitting}
+                onClick={() => setEditing(false)}
+              >
                 Cancel
               </Button>
             </div>
@@ -143,18 +179,34 @@ export function ReviewItemCard({
               <Button
                 size="sm"
                 variant="primary"
-                disabled={submitting}
+                loading={submitting}
+                loadingLabel={isBulk ? "Propagating…" : "Recording…"}
                 onClick={() => decide("approve", item.proposedValue)}
               >
                 {isBulk ? "Approve & propagate" : "Approve"}
               </Button>
-              <Button size="sm" variant="secondary" disabled={submitting} onClick={() => setEditing(true)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={submitting}
+                onClick={() => setEditing(true)}
+              >
                 Edit value
               </Button>
-              <Button size="sm" variant="secondary" disabled={submitting} onClick={() => decide("reject")}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={submitting}
+                onClick={() => decide("reject")}
+              >
                 Reject
               </Button>
-              <Button size="sm" variant="ghost" disabled={submitting} onClick={() => decide("unresolved")}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={submitting}
+                onClick={() => decide("unresolved")}
+              >
                 Mark unresolved
               </Button>
             </div>

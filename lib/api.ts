@@ -98,13 +98,182 @@ const state = {
   outputs: structuredClone(mockOutputs),
 };
 
-async function http<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
+/**
+ * A long operation the backend accepted but has not finished.
+ *
+ * `POST /attributes/extract` and `POST /outputs` answer 202 with one of these
+ * instead of holding the connection open for minutes. `state` is the whole
+ * contract — there is deliberately no percentage, because neither operation
+ * can measure one honestly.
+ */
+export interface TaskJob<T = unknown> {
+  id: string;
+  projectId: string;
+  kind: "extract" | "generate" | string;
+  state: "queued" | "running" | "succeeded" | "failed";
+  note: string | null;
+  error: string | null;
+  result: T | null;
+  createdAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** How often to ask. Fast enough to feel live, slow enough to be free. */
+const POLL_INTERVAL_MS = 1200;
+
+export async function getJob<T>(jobId: string): Promise<TaskJob<T>> {
+  return http<TaskJob<T>>(`/api/jobs/${jobId}`, { what: "check on that job" });
+}
+
+/**
+ * Poll a queued job until it settles, reporting each state change.
+ *
+ * Deliberately not a fixed number of retries: the whole point is that these
+ * operations have no known duration. It stops when the server says so, or when
+ * the caller aborts — never on a guess about how long is too long. The server
+ * fails a job abandoned by a dead worker, so this cannot wait forever on one.
+ */
+export async function waitForJob<T>(
+  jobId: string,
+  options: {
+    onUpdate?: (job: TaskJob<T>) => void;
+    signal?: AbortSignal;
+  } = {}
+): Promise<TaskJob<T>> {
+  const { onUpdate, signal } = options;
+
+  for (;;) {
+    if (signal?.aborted) {
+      throw new ApiError({ message: "Stopped watching this job." });
+    }
+    const job = await getJob<T>(jobId);
+    onUpdate?.(job);
+
+    if (job.state === "succeeded") return job;
+    if (job.state === "failed") {
+      throw new ApiError({
+        message: job.error || "That operation failed.",
+        detail: `job ${job.id} (${job.kind})`,
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+}
+
+/**
+ * A failed request, with enough structure for the UI to say something useful.
+ *
+ * `ApiError.message` is written for a person — "We couldn't reach the
+ * workspace API", not "TypeError: Failed to fetch". The status and the raw
+ * server body stay attached for the console and for callers that branch on a
+ * specific code (409 duplicate, 404 expired artifact).
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  readonly timedOut: boolean;
+  readonly offline: boolean;
+
+  constructor(opts: {
+    message: string;
+    status?: number;
+    detail?: string;
+    timedOut?: boolean;
+    offline?: boolean;
+  }) {
+    super(opts.message);
+    this.name = "ApiError";
+    this.status = opts.status ?? 0;
+    this.detail = opts.detail ?? "";
+    this.timedOut = opts.timedOut ?? false;
+    this.offline = opts.offline ?? false;
+  }
+}
+
+// Reads finish fast or something is wrong. Writes that re-derive a record —
+// extraction, enrichment, report generation — legitimately run for minutes on
+// a thousand-row feed, so they get their own ceiling rather than none at all.
+// A request without any ceiling is what turns backend latency into a UI that
+// looks dead forever.
+export const READ_TIMEOUT_MS = 30_000;
+export const WRITE_TIMEOUT_MS = 180_000;
+
+function timeoutSignal(ms: number): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort("timeout"), ms);
+  return { signal: controller.signal, done: () => clearTimeout(timer) };
+}
+
+/** Turn any thrown value from `fetch` into an `ApiError` that reads well. */
+function asApiError(err: unknown, what: string, timedOut: boolean): ApiError {
+  if (err instanceof ApiError) return err;
+  if (timedOut) {
+    return new ApiError({
+      message: `${what} took too long and was stopped.`,
+      timedOut: true,
+      detail: String(err),
+    });
+  }
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  return new ApiError({
+    message: offline
+      ? "You appear to be offline."
+      : `We couldn't reach the workspace API to ${what.toLowerCase()}.`,
+    offline,
+    detail: String(err),
   });
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    try {
+      const body = JSON.parse(text) as { detail?: unknown };
+      if (typeof body.detail === "string" && body.detail.trim()) {
+        return body.detail;
+      }
+    } catch {
+      // Not JSON — the raw text is the best detail we have.
+    }
+    return text;
+  } catch {
+    return "";
+  }
+}
+
+async function http<T>(
+  path: string,
+  init?: RequestInit & { timeoutMs?: number; what?: string }
+): Promise<T> {
+  const { timeoutMs, what = "complete that request", ...rest } = init ?? {};
+  const isWrite = Boolean(rest.method && rest.method !== "GET");
+  const ms = timeoutMs ?? (isWrite ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS);
+  const { signal, done } = timeoutSignal(ms);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      headers: { "Content-Type": "application/json" },
+      signal,
+      ...rest,
+    });
+  } catch (err) {
+    throw asApiError(err, what, signal.aborted);
+  } finally {
+    done();
+  }
+
   if (!res.ok) {
-    throw new Error(`API error ${res.status}: ${await res.text()}`);
+    const detail = await readError(res);
+    throw new ApiError({
+      message:
+        res.status >= 500
+          ? `The workspace API failed while trying to ${what.toLowerCase()}.`
+          : detail || `Request failed (${res.status}).`,
+      status: res.status,
+      detail,
+    });
   }
   return res.json() as Promise<T>;
 }
@@ -118,7 +287,9 @@ export async function listProjects(): Promise<Project[]> {
     await simulateLatency();
     return state.projects;
   }
-  return cachedGet("GET:/api/projects", () => http<Project[]>("/api/projects"));
+  return cachedGet("GET:/api/projects", () =>
+    http<Project[]>("/api/projects", { what: "load your jobs" })
+  );
 }
 
 export async function getProject(id: string): Promise<Project | undefined> {
@@ -127,7 +298,7 @@ export async function getProject(id: string): Promise<Project | undefined> {
     return state.projects.find((p) => p.id === id);
   }
   return dedupe(`GET:/api/projects/${id}`, () =>
-    http<Project>(`/api/projects/${id}`)
+    http<Project>(`/api/projects/${id}`, { what: "load this job" })
   );
 }
 
@@ -162,6 +333,7 @@ export async function createProject(input: {
   const created = await http<Project>("/api/projects", {
     method: "POST",
     body: JSON.stringify(input),
+    what: "create this job",
   });
   invalidateApi("GET:/api/projects");
   return created;
@@ -178,12 +350,29 @@ export async function deleteProject(id: string): Promise<void> {
     return;
   }
   invalidateApi("GET:/api/projects");
-  const res = await fetch(`${API_BASE}/api/projects/${id}`, { method: "DELETE" });
+  const { signal, done } = timeoutSignal(READ_TIMEOUT_MS);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/projects/${id}`, {
+      method: "DELETE",
+      signal,
+    });
+  } catch (err) {
+    throw asApiError(err, "remove this job", signal.aborted);
+  } finally {
+    done();
+  }
+
   if (res.status === 404) {
-    throw new Error("Job not found");
+    throw new ApiError({ message: "That job no longer exists.", status: 404 });
   }
   if (!res.ok) {
-    throw new Error(`API error ${res.status}: ${await res.text()}`);
+    throw new ApiError({
+      message: "The job could not be removed.",
+      status: res.status,
+      detail: await readError(res),
+    });
   }
 }
 
@@ -207,10 +396,54 @@ export class DuplicateDocumentError extends Error {
   }
 }
 
+/**
+ * Real upload progress, straight from the browser.
+ *
+ * `fetch` cannot report request-body progress, so a percentage next to a
+ * `fetch` upload would have to be invented. `XMLHttpRequest` exposes
+ * `upload.onprogress` with actual byte counts, which is the only reason this
+ * one call does not go through `http`. When the server does not send a length
+ * the event is not `lengthComputable` and no percentage is reported at all —
+ * the caller falls back to an indeterminate state rather than guessing.
+ */
+function xhrUpload(
+  url: string,
+  form: FormData,
+  onProgress?: (percent: number | undefined) => void,
+  timeoutMs = WRITE_TIMEOUT_MS
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.timeout = timeoutMs;
+
+    xhr.upload.onprogress = (event) => {
+      if (!onProgress) return;
+      onProgress(
+        event.lengthComputable
+          ? Math.round((event.loaded / event.total) * 100)
+          : undefined
+      );
+    };
+    // Bytes are on the wire; what happens next is server-side and unmeasurable.
+    xhr.upload.onload = () => onProgress?.(100);
+
+    xhr.onload = () => resolve({ status: xhr.status, body: xhr.responseText });
+    xhr.onerror = () =>
+      reject(new ApiError({ message: "The upload connection failed." }));
+    xhr.ontimeout = () =>
+      reject(
+        new ApiError({ message: "The upload took too long.", timedOut: true })
+      );
+    xhr.send(form);
+  });
+}
+
 export async function uploadDocument(
   projectId: string,
   file: File,
-  intent?: UploadIntent
+  intent?: UploadIntent,
+  onProgress?: (percent: number | undefined) => void
 ): Promise<{ documentId: string; status: string; filename?: string }> {
   if (USE_MOCK) {
     await simulateLatency(600);
@@ -228,18 +461,35 @@ export async function uploadDocument(
   const form = new FormData();
   form.append("file", file);
   const query = intent ? `?intent=${intent}` : "";
-  const res = await fetch(`${API_BASE}/api/projects/${projectId}/files${query}`, {
-    method: "POST",
-    body: form,
-  });
-  if (res.status === 409) {
-    const body = (await res.json()) as { detail: DuplicateDocumentDetail };
-    throw new DuplicateDocumentError(body.detail);
+
+  const { status, body } = await xhrUpload(
+    `${API_BASE}/api/projects/${projectId}/files${query}`,
+    form,
+    onProgress
+  );
+
+  if (status === 409) {
+    const parsed = JSON.parse(body) as { detail: DuplicateDocumentDetail };
+    throw new DuplicateDocumentError(parsed.detail);
   }
-  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  if (status < 200 || status >= 300) {
+    let detail = body;
+    try {
+      const parsed = JSON.parse(body) as { detail?: unknown };
+      if (typeof parsed.detail === "string") detail = parsed.detail;
+    } catch {
+      // Not JSON — the raw body is the best detail we have.
+    }
+    throw new ApiError({
+      message: `${file.name} could not be uploaded.`,
+      status,
+      detail,
+    });
+  }
+
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi("GET:/api/projects");
-  return res.json();
+  return JSON.parse(body);
 }
 
 function guessDocType(filename: string): string {
@@ -259,22 +509,40 @@ export async function listAttributes(projectId: string): Promise<Attribute[]> {
     await simulateLatency();
     return state.attributes[projectId] ?? [];
   }
-  return cachedGet(`GET:/api/projects/${projectId}/attributes`, () =>
-    http<Attribute[]>(`/api/projects/${projectId}/attributes`)
-  , HEAVY_READ_TTL);
+  return cachedGet(
+    `GET:/api/projects/${projectId}/attributes`,
+    () =>
+      http<Attribute[]>(`/api/projects/${projectId}/attributes`, {
+        what: "load the evidence record",
+      }),
+    HEAVY_READ_TTL
+  );
 }
 
 /** Re-read every PDF/web source on the job and rebuild cited attributes (M4). */
-export async function extractAttributes(projectId: string): Promise<Attribute[]> {
+export async function extractAttributes(
+  projectId: string,
+  onProgress?: (job: TaskJob) => void
+): Promise<Attribute[]> {
   if (USE_MOCK) {
     await simulateLatency(600);
     return state.attributes[projectId] ?? [];
   }
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi(`GET:/api/projects/${projectId}/questions`);
-  return http<Attribute[]>(`/api/projects/${projectId}/attributes/extract`, {
-    method: "POST",
-  });
+  invalidateApi(`GET:/api/projects/${projectId}/attributes`);
+
+  // The server accepts the work and returns a job; the OCR, the LLM call and
+  // the per-source web fetches all happen behind that response. Callers get
+  // the same `Attribute[]` they always did — the polling is an implementation
+  // detail of how long the work takes, not of what it produces.
+  const job = await http<TaskJob>(
+    `/api/projects/${projectId}/attributes/extract`,
+    { method: "POST", what: "read the sources on this job" }
+  );
+  await waitForJob(job.id, { onUpdate: onProgress });
+  invalidateApi(`GET:/api/projects/${projectId}/attributes`);
+  return listAttributes(projectId);
 }
 
 /** Add a web page as a citeable document (fetch URL or paste HTML). */
@@ -304,18 +572,36 @@ export async function addWebSource(
     return { documentId, status: "processing", type: "web", sourceUrl: input.url };
   }
   const query = intent ? `?intent=${intent}` : "";
-  const res = await fetch(`${API_BASE}/api/projects/${projectId}/sources${query}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: input.url, html: input.html || undefined }),
-  });
+  const { signal, done } = timeoutSignal(WRITE_TIMEOUT_MS);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/projects/${projectId}/sources${query}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: input.url, html: input.html || undefined }),
+      signal,
+    });
+  } catch (err) {
+    throw asApiError(err, "add that web source", signal.aborted);
+  } finally {
+    done();
+  }
+
   if (res.status === 409) {
     const body = (await res.json()) as { detail: DuplicateDocumentDetail };
     throw new DuplicateDocumentError(body.detail);
   }
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Could not add web source (${res.status}): ${text}`);
+    const detail = await readError(res);
+    throw new ApiError({
+      message:
+        res.status === 422
+          ? detail || "That URL could not be read."
+          : "The page could not be added as a source.",
+      status: res.status,
+      detail,
+    });
   }
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi("GET:/api/projects");
@@ -331,9 +617,14 @@ export async function listQuestions(projectId: string): Promise<Question[]> {
     await simulateLatency();
     return state.questions[projectId] ?? [];
   }
-  return dedupe(`GET:/api/projects/${projectId}/questions`, () =>
-    http<Question[]>(`/api/projects/${projectId}/questions`)
-  , HEAVY_READ_TTL);
+  return dedupe(
+    `GET:/api/projects/${projectId}/questions`,
+    () =>
+      http<Question[]>(`/api/projects/${projectId}/questions`, {
+        what: "load the questions",
+      }),
+    HEAVY_READ_TTL
+  );
 }
 
 export async function answerQuestion(
@@ -356,21 +647,31 @@ export async function answerQuestion(
   try {
     return await http<Question>(
       `/api/projects/${projectId}/questions/${questionId}/answer`,
-      { method: "POST", body: JSON.stringify({ answer }) }
+      {
+        method: "POST",
+        body: JSON.stringify({ answer }),
+        what: "save your answer",
+      }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "";
-    if (message.includes("409") && message.includes("not open")) {
+    const status = err instanceof ApiError ? err.status : 0;
+    const detail = err instanceof ApiError ? err.detail : "";
+
+    // Already answered by an earlier attempt — read the stored one back.
+    if (status === 409 && detail.includes("not open")) {
       const questions = await listQuestions(projectId);
       const answered = questions.find((item) => item.id === questionId);
       if (answered) return answered;
     }
-    // Gateway timeout / network error — the backend may already have saved the answer.
-    if (
-      message.includes("Failed to fetch") ||
-      message.includes("504") ||
-      message.includes("502")
-    ) {
+
+    // Gateway timeout or a dropped connection: the write is not idempotent, so
+    // it is never retried. Re-reading is safe and settles which side won.
+    const mayHaveLanded =
+      status === 502 ||
+      status === 503 ||
+      status === 504 ||
+      (err instanceof ApiError && (err.timedOut || err.status === 0));
+    if (mayHaveLanded) {
       invalidateApi(`GET:/api/projects/${projectId}/questions`);
       const questions = await listQuestions(projectId);
       const answered = questions.find((item) => item.id === questionId);
@@ -389,9 +690,14 @@ export async function listReviewItems(projectId: string): Promise<ReviewItem[]> 
     await simulateLatency();
     return state.reviewItems[projectId] ?? [];
   }
-  return cachedGet(`GET:/api/projects/${projectId}/reviews`, () =>
-    http<ReviewItem[]>(`/api/projects/${projectId}/reviews`)
-  , HEAVY_READ_TTL);
+  return cachedGet(
+    `GET:/api/projects/${projectId}/reviews`,
+    () =>
+      http<ReviewItem[]>(`/api/projects/${projectId}/reviews`, {
+        what: "load the review holds",
+      }),
+    HEAVY_READ_TTL
+  );
 }
 
 export async function submitReviewDecision(
@@ -428,6 +734,7 @@ export async function submitReviewDecision(
   return http<ReviewItem>(`/api/reviews/${reviewId}/decision`, {
     method: "POST",
     body: JSON.stringify({ projectId, ...decision }),
+    what: "record that decision",
   });
 }
 
@@ -440,9 +747,14 @@ export async function listOutputs(projectId: string): Promise<OutputArtifact[]> 
     await simulateLatency();
     return state.outputs[projectId] ?? [];
   }
-  return cachedGet(`GET:/api/projects/${projectId}/outputs`, () =>
-    http<OutputArtifact[]>(`/api/projects/${projectId}/outputs`)
-  , HEAVY_READ_TTL);
+  return cachedGet(
+    `GET:/api/projects/${projectId}/outputs`,
+    () =>
+      http<OutputArtifact[]>(`/api/projects/${projectId}/outputs`, {
+        what: "load the printed reports",
+      }),
+    HEAVY_READ_TTL
+  );
 }
 
 /**
@@ -466,28 +778,34 @@ export async function fetchOutputPreview(
     return { content: "", filename: output.filename };
   }
   return http<{ content: string; filename: string }>(
-    output.downloadUrl.replace("/download", "/preview")
+    output.downloadUrl.replace("/download", "/preview"),
+    { what: "read the report" }
   );
 }
 
 export async function downloadOutput(output: OutputArtifact): Promise<void> {
   if (USE_MOCK || !output.downloadUrl) return;
 
-  const res = await fetch(`${API_BASE}${output.downloadUrl}`);
+  const { signal, done } = timeoutSignal(WRITE_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${output.downloadUrl}`, { signal });
+  } catch (err) {
+    throw asApiError(err, `download ${output.filename}`, signal.aborted);
+  } finally {
+    done();
+  }
+
   if (!res.ok) {
-    let detail =
-      res.status === 404
-        ? "This output is no longer available. Click Print again to regenerate it."
-        : `Download failed (${res.status})`;
-    try {
-      const body = (await res.json()) as { detail?: string };
-      if (typeof body.detail === "string" && body.detail.trim()) {
-        detail = body.detail;
-      }
-    } catch {
-      // Non-JSON error body — keep the default message.
-    }
-    throw new Error(detail);
+    const detail = await readError(res);
+    throw new ApiError({
+      message:
+        res.status === 404
+          ? "This file is no longer on the server. Print the report again to rebuild it."
+          : detail || `The download failed (${res.status}).`,
+      status: res.status,
+      detail,
+    });
   }
 
   const blob = await res.blob();
@@ -495,13 +813,18 @@ export async function downloadOutput(output: OutputArtifact): Promise<void> {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = output.filename;
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  // Revoking synchronously can cancel the download in Firefox before the blob
+  // is read, so the handle is released on the next frame instead.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export async function generateOutput(
   projectId: string,
-  type: string
+  type: string,
+  onProgress?: (job: TaskJob<OutputArtifact>) => void
 ): Promise<OutputArtifact> {
   if (USE_MOCK) {
     await simulateLatency(900);
@@ -521,10 +844,21 @@ export async function generateOutput(
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi(`GET:/api/projects/${projectId}/outputs`);
   invalidateApi("GET:/api/projects");
-  return http<OutputArtifact>(`/api/projects/${projectId}/outputs`, {
-    method: "POST",
-    body: JSON.stringify({ type }),
+
+  // The finished artifact rides back on the job, so there is no follow-up
+  // request to find out what was produced.
+  const job = await http<TaskJob<OutputArtifact>>(
+    `/api/projects/${projectId}/outputs`,
+    { method: "POST", body: JSON.stringify({ type }), what: "print the report" }
+  );
+  const finished = await waitForJob<OutputArtifact>(job.id, {
+    onUpdate: onProgress,
   });
+  invalidateApi(`GET:/api/projects/${projectId}/outputs`);
+  if (!finished.result) {
+    throw new ApiError({ message: "The report finished but produced no file." });
+  }
+  return finished.result;
 }
 
 // ---------------------------------------------------------------------------
@@ -559,7 +893,11 @@ export async function listCatalogLines(
   });
   if (status) params.set("status", status);
   const path = `/api/projects/${projectId}/catalog/lines?${params}`;
-  return cachedGet(`GET:${path}`, () => http<CatalogPage>(path), HEAVY_READ_TTL);
+  return cachedGet(
+    `GET:${path}`,
+    () => http<CatalogPage>(path, { what: "load the catalog rows" }),
+    HEAVY_READ_TTL
+  );
 }
 
 /** Re-run classification, extraction and description building over the feed. */
@@ -573,6 +911,7 @@ export async function enrichCatalog(projectId: string): Promise<CatalogSummary> 
   invalidateApi(`GET:/api/projects/${projectId}`);
   return http<CatalogSummary>(`/api/projects/${projectId}/catalog/enrich`, {
     method: "POST",
+    what: "enrich the catalog",
   });
 }
 

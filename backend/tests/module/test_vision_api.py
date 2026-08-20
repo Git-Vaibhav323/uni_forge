@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from tests.conftest import extract_attributes
 from shared.db.models import DocumentRow, ProjectRow
 
 NOW = datetime.now(timezone.utc)
@@ -182,9 +183,7 @@ def test_a_photo_alone_produces_unverified_facts_citing_the_image(
     )
     db_session.commit()
 
-    body = evidence_client.post(
-        "/api/projects/prj-vis05/attributes/extract"
-    ).json()
+    body = extract_attributes(evidence_client, "prj-vis05")
     by_name = {a["name"]: a for a in body}
 
     pressure = by_name["maximum_pressure"]
@@ -211,9 +210,7 @@ def test_a_photo_agreeing_with_the_datasheet_confirms_the_field(
     )
     db_session.commit()
 
-    body = evidence_client.post(
-        "/api/projects/prj-vis06/attributes/extract"
-    ).json()
+    body = extract_attributes(evidence_client, "prj-vis06")
     pressure = next(a for a in body if a["name"] == "maximum_pressure")
 
     # Two independent sources agreeing is exactly the case that raises trust.
@@ -237,9 +234,7 @@ def test_a_photo_disagreeing_with_the_datasheet_becomes_a_conflict(
     )
     db_session.commit()
 
-    body = evidence_client.post(
-        "/api/projects/prj-vis07/attributes/extract"
-    ).json()
+    body = extract_attributes(evidence_client, "prj-vis07")
     pressure = next(a for a in body if a["name"] == "maximum_pressure")
     assert pressure["status"] == "conflicting"
 
@@ -285,9 +280,7 @@ def test_with_ocr_off_an_image_contributes_nothing_and_is_marked_unread(
     )
     db_session.commit()
 
-    body = evidence_client.post(
-        "/api/projects/prj-vis09/attributes/extract"
-    ).json()
+    body = extract_attributes(evidence_client, "prj-vis09")
     # No value was invented from an image nobody read.
     assert all(a["rawValue"] == "" for a in body)
 

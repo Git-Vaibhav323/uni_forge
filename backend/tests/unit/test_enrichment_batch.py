@@ -63,12 +63,12 @@ def test_only_the_leftovers_are_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("shared.enrichment.classify._call_llm", _fake)
 
     results = classify_many(
-        ["PDSH4816AF Dishwasher SS", "D519127 Heater Kit"], llm=LLM
+        ["PDSH4816AF Dishwasher SS", "ZX4411 Assorted Sundries"], llm=LLM
     )
 
     assert len(seen) == 1
     # The classified row must not appear in the prompt at all.
-    assert "Heater Kit" in seen[0]
+    assert "Assorted Sundries" in seen[0]
     assert "PDSH4816AF" not in seen[0]
     assert results[0] is not None and results[0].source == "rules"
     assert results[1] is not None and results[1].source == "llm"
@@ -160,7 +160,7 @@ def test_enrich_parts_matches_per_row_enrichment() -> None:
     parts = [
         _part("PDSH4816AF", "PDSH4816AF Dishwasher SS - Display Only"),
         _part("564922", "564922 60W Led BA11 50k 3pk"),
-        _part("D519127", "D519127 Heater Kit"),
+        _part("ZX4411", "ZX4411 Assorted Sundries"),
     ]
 
     batched = enrich_parts(parts)
@@ -179,7 +179,7 @@ def test_enrich_parts_applies_the_batched_classification(
 
     monkeypatch.setattr("shared.enrichment.classify._call_llm", _fake)
 
-    [enriched] = enrich_parts([_part("D519127", "D519127 Heater Kit")], llm=LLM)
+    [enriched] = enrich_parts([_part("ZX4411", "ZX4411 Assorted Sundries")], llm=LLM)
 
     assert enriched.row.get("Classpath") == DISHWASHER_PATH
     assert enriched.classification is not None

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import csv
 import pytest
 from datetime import datetime, timezone
+from io import StringIO
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from tests.conftest import print_report
 from shared.db.models import AttributeEvidenceRow, AttributeRow, OutputRow, ProjectRow
+from shared.delivery_format import DELIVERY_COLUMNS
 
 NOW = datetime.now(timezone.utc)
 
@@ -92,12 +96,10 @@ def test_generate_writes_a_real_artifact(
 ) -> None:
     project_id = _printable_job(db_session)
 
-    body = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    body = print_report(generation_client, project_id, "product_datasheet")
 
     assert body["status"] in {"qa_passed", "generated"}
-    assert body["filename"] == f"product_datasheet_{project_id}.pdf"
+    assert body["filename"] == f"product_datasheet_{project_id}.csv"
     assert body["downloadUrl"] == f"/api/outputs/{body['id']}/download"
     assert body["sizeBytes"] > 0
     assert body["generatedAt"] is not None
@@ -107,41 +109,41 @@ def test_the_artifact_contains_the_cited_value_and_its_source(
     generation_client: TestClient, db_session: Session
 ) -> None:
     project_id = _printable_job(db_session)
-    created = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    created = print_report(generation_client, project_id, "product_datasheet")
 
     response = generation_client.get(f"/api/outputs/{created['id']}/download")
     assert response.status_code == 200
-    assert response.content.startswith(b"%PDF")
 
-    preview = generation_client.get(f"/api/outputs/{created['id']}/preview").json()
-    assert "285" in preview["content"]
-    assert "## Executive summary" in preview["content"]
+    rows = list(csv.DictReader(StringIO(response.text)))
+    assert list(rows[0]) == list(DELIVERY_COLUMNS)
+
+    # The cited field reaches the delivered file as a labelled attribute triple.
+    triples = {
+        rows[0][f"ATTRIBUTE_LABEL {i}"]: rows[0][f"ATTRIBUTE_VALUE {i}"]
+        for i in range(1, 51)
+        if rows[0][f"ATTRIBUTE_LABEL {i}"]
+    }
+    assert triples["Key Rating"] == "285 PSI max operating pressure"
 
 
 def test_download_is_served_as_a_named_attachment(
     generation_client: TestClient, db_session: Session
 ) -> None:
     project_id = _printable_job(db_session)
-    created = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    created = print_report(generation_client, project_id, "product_datasheet")
 
     response = generation_client.get(f"/api/outputs/{created['id']}/download")
     disposition = response.headers["content-disposition"]
     assert disposition.startswith("attachment;")
-    assert f"product_datasheet_{project_id}.pdf" in disposition
-    assert response.headers["content-type"].startswith("application/pdf")
+    assert f"product_datasheet_{project_id}.csv" in disposition
+    assert response.headers["content-type"].startswith("text/csv")
 
 
 def test_generate_defaults_to_the_job_goal(
     generation_client: TestClient, db_session: Session
 ) -> None:
     project_id = _printable_job(db_session)
-    body = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": ""}
-    ).json()
+    body = print_report(generation_client, project_id, "")
     assert body["type"] == "product_datasheet"
 
 
@@ -149,12 +151,8 @@ def test_regenerating_replaces_rather_than_accumulates(
     generation_client: TestClient, db_session: Session
 ) -> None:
     project_id = _printable_job(db_session)
-    first = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
-    second = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    first = print_report(generation_client, project_id, "product_datasheet")
+    second = print_report(generation_client, project_id, "product_datasheet")
 
     assert first["id"] != second["id"]
     listed = generation_client.get(f"/api/projects/{project_id}/outputs").json()
@@ -180,9 +178,7 @@ def test_downloading_a_missing_storage_object_requires_regeneration(
     from services.file_service.storage import ObjectNotFoundError
 
     project_id = _printable_job(db_session)
-    created = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    created = print_report(generation_client, project_id, "product_datasheet")
 
     def _missing(_key: str) -> bytes:
         raise ObjectNotFoundError(_key)
@@ -218,9 +214,7 @@ def test_an_unresolved_conflict_blocks_the_print(
     )
     db_session.commit()
 
-    body = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    body = print_report(generation_client, project_id, "product_datasheet")
 
     assert body["status"] == "qa_failed"
     # No file was written, because there was nothing legitimate to write.
@@ -246,9 +240,7 @@ def test_a_blocked_output_cannot_be_downloaded(
     )
     db_session.commit()
 
-    created = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    created = print_report(generation_client, project_id, "product_datasheet")
     response = generation_client.get(f"/api/outputs/{created['id']}/download")
     assert response.status_code == 409
 
@@ -272,9 +264,7 @@ def test_a_pending_hold_blocks_the_print(
     )
     db_session.commit()
 
-    body = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_configuration"}
-    ).json()
+    body = print_report(generation_client, project_id, "product_configuration")
 
     assert body["status"] == "qa_failed"
     assert any("awaiting a decision" in note for note in body["qaNotes"])
@@ -297,15 +287,12 @@ def test_a_value_with_no_citation_is_never_stated_as_fact(
     )
     db_session.commit()
 
-    created = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
-    preview = generation_client.get(f"/api/outputs/{created['id']}/preview").json()
+    created = print_report(generation_client, project_id, "product_datasheet")
+    text = generation_client.get(f"/api/outputs/{created['id']}/download").text
 
-    # Uncited values are listed as gaps, never as established facts.
-    assert "model" in preview["content"]
-    assert "### Not established" in preview["content"]
-    assert "MFC-GV-100" not in preview["content"]
+    # The uncited part number must not appear anywhere in the delivered file —
+    # not in an identity column, not in an attribute, not inside a description.
+    assert "MFC-GV-100" not in text
 
 
 def test_gaps_warn_but_still_produce_a_document(
@@ -325,18 +312,21 @@ def test_gaps_warn_but_still_produce_a_document(
     )
     db_session.commit()
 
-    body = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "product_datasheet"}
-    ).json()
+    body = print_report(generation_client, project_id, "product_datasheet")
 
     assert body["status"] == "generated"  # printable, with caveats
     assert body["downloadUrl"] is not None
     # QA notes should warn about gaps in the report metadata.
     assert any("gap" in note.lower() for note in body["qaNotes"])
 
-    preview = generation_client.get(f"/api/outputs/{body['id']}/preview").json()
-    assert "## Executive summary" in preview["content"]
-    assert "### Not established" in preview["content"]
+    rows = list(
+        csv.DictReader(
+            StringIO(generation_client.get(f"/api/outputs/{body['id']}/download").text)
+        )
+    )
+    # A gap still ships a complete, valid file — 252 columns, one row.
+    assert len(rows) == 1
+    assert list(rows[0]) == list(DELIVERY_COLUMNS)
 
 
 def test_generation_marks_the_job_generated(
@@ -396,17 +386,20 @@ def test_a_bom_job_prints_its_resolved_lines(
     _cited(db_session, project_id, "attr-conn", "connection_standard", "NPT")
     db_session.commit()
 
-    created = generation_client.post(
-        f"/api/projects/{project_id}/outputs", json={"type": "bom_generation"}
-    ).json()
+    created = print_report(generation_client, project_id, "bom_generation")
 
     # Gaps in the BOM are warnings, not blockers.
     assert created["downloadUrl"] is not None
     assert created["filename"] == f"bom_generation_{project_id}.csv"
-    text = generation_client.get(f"/api/outputs/{created['id']}/download").text
-    assert "Meridian" in text
-    assert "MFC-GV-100" in text
-    assert "job_id" in text
+    rows = list(
+        csv.DictReader(
+            StringIO(generation_client.get(f"/api/outputs/{created['id']}/download").text)
+        )
+    )
+    # A BOM job delivers the same 252 columns as every other goal.
+    assert list(rows[0]) == list(DELIVERY_COLUMNS)
+    assert rows[0]["MANUFACTURER_NAME"] == "Meridian"
+    assert rows[0]["Mfg_Part_Num"] == "MFC-GV-100"
 
 
 def test_deleting_the_output_row_leaves_no_orphan_listing(

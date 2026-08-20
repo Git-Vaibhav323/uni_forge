@@ -49,6 +49,8 @@ class TokenScan:
     # left is the product noun phrase the title builders want.
     residual: str = ""
     part_number: str | None = None
+    # What the row says the product ships with, for the `With` column.
+    with_text: str | None = None
 
     def by_label(self, label: str) -> Fact | None:
         for fact in self.facts:
@@ -165,9 +167,11 @@ def _spec(
     )
 
 
-# One number in any form the feed writes it: `1-1/2`, `1/2`, `2.75`, `18`.
-# Mixed fraction first, then bare fraction, so `1/2` is never read as `1`.
-_NUMBER = r"(?:\d+[-\s]\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
+# One number in any form the feed writes it: `1-1/2`, `1/2`, `2.75`, `18`,
+# and the bare-decimal gauges fastener rows use — `.131x3"`. Mixed fraction
+# first, then bare fraction, so `1/2` is never read as `1`; the leading-point
+# form is last because every other alternative needs a digit to start.
+_NUMBER = r"(?:\d+[-\s]\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|\.\d+)"
 
 # Order matters: earlier specs claim their text first, so a more specific shape
 # must come before the general one it would otherwise be swallowed by.
@@ -210,6 +214,23 @@ TOKEN_SPECS: tuple[TokenSpec, ...] = (
     _spec("Quantity per Package", r"\b(?P<val>\d+)\s*pk\b", uom="PK", confidence=CERTAIN),
     _spec("Quantity per Package", r"\b(?P<val>\d+)\s*pc\b", uom="pc", confidence=CERTAIN),
     _spec("Quantity per Package", r"\b(?P<val>\d+)\s*(?:Disc|Sheet|Belt|Roll)s?/Box\b", uom="BX", confidence=CERTAIN),
+    _spec("Quantity per Package", r"\b(?P<val>\d+)\s*CT\b", uom="EA", confidence=CERTAIN),
+    # -- decking and panel profiles ---------------------------------------
+    _spec(
+        "Edge Profile",
+        r"\b(?P<val>Sq(?:uare)? Edge|No-?Groove|Grooved|Shiplap(?: Edges?)?|Bullnose|Scalloped)\b",
+        confidence=CERTAIN,
+        transform="edge_profile",
+    ),
+    # -- appliance fuel ----------------------------------------------------
+    # Anchored on the appliance noun on purpose: a bare `Elect` is electrical
+    # tape as often as it is an electric dryer.
+    _spec(
+        "Fuel Type",
+        r"\b(?P<val>Gas|Elect(?:ric)?)\s+(?:Dryer|Range|Washer|Oven|Cooktop|Water Heater)\b",
+        confidence=CERTAIN,
+        transform="fuel_type",
+    ),
     # -- sound -------------------------------------------------------------
     _spec("Sound Level", r"(?P<val>\d+)\s*dBA?\b", uom="dBA", confidence=CERTAIN),
     # -- wire --------------------------------------------------------------
@@ -269,6 +290,11 @@ _LEADING_PART_RE = re.compile(r"^\s*(?P<pn>[A-Z0-9][A-Z0-9\-./]{3,}[A-Z0-9])\b",
 # `... - Display Only`, `... - Cubitron II 50 Disc/Box`.
 _QUALIFIER_RE = re.compile(r"\s+-\s+(?P<text>.+)$")
 
+# `w/Sq Composite Balusters`, `w/ LED`, `w/Cap & Skirt` — what the product ships
+# with, which the delivery format prints in its own `With` column. A clause runs
+# to the next `w/`, a ` - ` break, or the end of the description.
+_WITH_RE = re.compile(r"\bw/\s*(?P<text>.+?)(?=\s+w/|\s+-\s+|$)", re.I)
+
 
 def _kelvin_short(value: str) -> str:
     """`50k` on a lamp means 5000 K, not 50 K."""
@@ -278,7 +304,34 @@ def _kelvin_short(value: str) -> str:
         return value
 
 
-_TRANSFORMS = {"kelvin_short": _kelvin_short}
+# The feed writes one profile several ways; the delivery format wants one.
+_EDGE_PROFILES: dict[str, str] = {
+    "sq edge": "Square Edge",
+    "square edge": "Square Edge",
+    "grooved": "Grooved",
+    "no-groove": "Ungrooved",
+    "nogroove": "Ungrooved",
+    "shiplap": "Shiplap",
+    "shiplap edge": "Shiplap",
+    "shiplap edges": "Shiplap",
+    "bullnose": "Bullnose",
+    "scalloped": "Scalloped",
+}
+
+
+def _edge_profile(value: str) -> str:
+    return _EDGE_PROFILES.get(value.casefold(), value)
+
+
+def _fuel_type(value: str) -> str:
+    return "Gas" if value.casefold().startswith("gas") else "Electric"
+
+
+_TRANSFORMS = {
+    "kelvin_short": _kelvin_short,
+    "edge_profile": _edge_profile,
+    "fuel_type": _fuel_type,
+}
 
 
 # `1x6-12'`, `4'x10'`, `2.75x30` open a row but are dimensions, not codes.
@@ -310,6 +363,22 @@ def qualifier_clause(description: str) -> str | None:
     return match.group("text").strip() if match else None
 
 
+def with_clause(description: str) -> str | None:
+    """`'... Rail Kit - w/Sq Composite Balusters'` → `'With Square Composite Balusters'`.
+
+    The delivery format gives what a product ships with its own column, and the
+    feed writes it as `w/…`. Several clauses on one row (`w/Half Scrn w/J`) are
+    collected into a single `With` line, which is how the ground-truth rows
+    print more than one inclusion.
+    """
+    parts: list[str] = []
+    for match in _WITH_RE.finditer(description or ""):
+        text = expand_abbreviations(match.group("text").strip(" -,"))
+        if text and text not in parts:
+            parts.append(text)
+    return f"With {', '.join(parts)}" if parts else None
+
+
 def scan(description: str) -> TokenScan:
     """Recover every fact this module can see in one part description."""
     result = TokenScan(residual=description or "")
@@ -317,6 +386,7 @@ def scan(description: str) -> TokenScan:
         return result
 
     result.part_number = leading_part_number(description)
+    result.with_text = with_clause(description)
 
     # Work on a copy where claimed spans are blanked out, so two specs cannot
     # both harvest the same characters.
@@ -351,8 +421,60 @@ def scan(description: str) -> TokenScan:
     _add_word_fact(result, remaining, "Color", _COLOR_RE, _COLOR_WORDS, seen_labels)
     _add_word_fact(result, remaining, "Material", _MATERIAL_RE, _MATERIAL_WORDS, seen_labels)
 
+    # Only when no colour word was found: a named finish beats a positional guess.
+    if "Color" not in seen_labels:
+        named = edge_anchored_color(description)
+        if named:
+            result.facts.append(
+                Fact(label="Color", value=named, confidence=CONVENTIONAL, quote=named)
+            )
+            seen_labels.add("Color")
+
     result.residual = _clean_residual(remaining)
     return result
+
+
+# Decking and siding name their colour positionally: it is the words between
+# the size and the edge profile — `1x6-16' Coastline Sq Edge`, `1nx6-16'
+# English Walnut Sq Edge`. Anchoring on the profile keeps this as tight as the
+# regex specs: no profile in the clause, no colour claimed.
+_EDGE_ANCHOR_RE = re.compile(
+    r"\b(?:Sq(?:uare)? Edge|No-?Groove|Grooved|Shiplap|Bullnose|Scalloped)\b", re.I
+)
+
+# Words that sit in that position but name the product or its material, not
+# its colour.
+_NOT_A_COLOR = frozenset(
+    {
+        "cedar", "pvc", "composite", "decking", "deck", "board", "boards",
+        "panel", "siding", "fascia", "riser", "trim", "plank", "smart", "pan",
+        "lap", "edge", "sq", "square", "with", "and",
+    }
+)
+
+
+def edge_anchored_color(description: str) -> str | None:
+    """`"1x6-16' English Walnut Sq Edge - …"` → `'English Walnut'`."""
+    match = _EDGE_ANCHOR_RE.search(description or "")
+    if match is None:
+        return None
+
+    # Stay inside the clause the profile sits in — text before a ` - ` break
+    # belongs to a different phrase.
+    head = description[: match.start()]
+    _, separator, tail = head.rpartition(" - ")
+    head = tail if separator else head
+
+    words = [word.strip(",") for word in head.split() if word.strip(",")]
+    # Sizes, counts and part codes all carry a digit or an inch mark.
+    words = [w for w in words if not re.search(r"[\d\"']", w)]
+    if not 1 <= len(words) <= 3:
+        return None
+    if any(w.casefold() in _NOT_A_COLOR for w in words):
+        return None
+    if not all(re.fullmatch(r"[A-Za-z][A-Za-z\-]*", w) for w in words):
+        return None
+    return " ".join(words)
 
 
 def _add_word_fact(

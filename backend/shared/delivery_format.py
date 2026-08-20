@@ -19,6 +19,7 @@ Two rules from context.md carry straight into this file:
 from __future__ import annotations
 
 import csv
+import re
 from dataclasses import dataclass, field
 from io import StringIO
 
@@ -289,14 +290,27 @@ class DeliveryRow:
 # CSV writing
 # ---------------------------------------------------------------------------
 
-# A cell opening with one of these is executed as a formula by Excel and Sheets.
-_FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
+# A cell opening with one of these is always read as a formula, and none of
+# them is a legitimate opening character for catalogue text.
+_FORMULA_LEAD = ("=", "@", "\t", "\r")
+
+# `+` and `-` are a different case. This feed is full of values that legitimately
+# open with a sign — `-- Unbranded --` fills all three brand columns on nearly
+# every row, and any fractional dimension can start `-1/2 in` — and the
+# ground-truth delivery file writes them bare. Prefixing those corrupts real
+# data on every row to defend against a shape that is not there, so a signed
+# cell is escaped only when the rest of it also carries formula syntax
+# (`-2+3+cmd|'/c calc'!A0`, `+SUM(A1)`, a DDE marker).
+_SIGN_LEAD = ("+", "-")
+_FORMULA_BODY = re.compile(r"[=|!()]|\bcmd\b|\bDDE\b", re.I)
 
 
 def csv_cell(value: str | None) -> str:
     """Neutralise spreadsheet formula injection without altering real text."""
     text = "" if value is None else str(value)
     if text.startswith(_FORMULA_LEAD):
+        return "'" + text
+    if text.startswith(_SIGN_LEAD) and _FORMULA_BODY.search(text):
         return "'" + text
     return text
 

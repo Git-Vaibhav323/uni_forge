@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from services.generation_service.repository import (
@@ -15,8 +15,12 @@ from services.generation_service.repository import (
 from shared.db.models import ProjectRow
 from shared.db.session import get_session_factory
 from shared.schemas import OutputArtifact, OutputGenerateInput
+from shared.task_jobs import create_job, find_active, job_to_dict, run_job
 
 router = APIRouter(prefix="/api", tags=["outputs"])
+
+# The `kind` recorded on a task job for a print.
+GENERATE_KIND = "generate"
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -40,15 +44,43 @@ def get_outputs(project_id: str, db: Session = Depends(get_db)) -> list[OutputAr
     return list_outputs(db, project_id)
 
 
-@router.post("/projects/{project_id}/outputs", response_model=OutputArtifact)
+@router.post("/projects/{project_id}/outputs", status_code=202)
 def post_output(
     project_id: str,
     payload: OutputGenerateInput,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
-) -> OutputArtifact:
+) -> dict:
+    """Queue a print. Returns a job id, not the artifact.
+
+    Generating re-derives the whole record, re-runs the QA gate and writes the
+    file — on a catalog job that is a thousand rows of work. Holding the POST
+    open for it is what made Print look dead.
+
+    The finished artifact arrives on the job's `result`, so a client that polls
+    to completion never needs a second request to find out what was produced.
+    """
     project = _project(db, project_id)
     output_type = (payload.type or "").strip() or project.goal
-    return generate_output(db, project, output_type)
+
+    existing = find_active(db, project.id, GENERATE_KIND)
+    if existing is not None:
+        return job_to_dict(existing)
+
+    job = create_job(db, project.id, GENERATE_KIND, note="Generating report")
+    project_pk = project.id
+
+    def work(session: Session) -> dict:
+        row = session.get(ProjectRow, project_pk)
+        if row is None:
+            raise RuntimeError("Project was removed before the report was generated")
+        artifact = generate_output(session, row, output_type)
+        # `model_dump` keeps the payload identical to what GET /outputs returns,
+        # so the client can drop it straight into the list it already holds.
+        return artifact.model_dump(by_alias=True, mode="json")
+
+    background.add_task(run_job, job.id, work)
+    return job_to_dict(job)
 
 
 @router.get("/outputs/{output_id}/preview")

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import * as api from "@/lib/api";
@@ -8,7 +8,10 @@ import { useJobStep } from "@/components/job/JobProvider";
 import { ReviewItemCard } from "@/components/review/ReviewItemCard";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
+import { SkeletonCard } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
 import { isOpenReview, stepHref } from "@/lib/workflow";
 
 /**
@@ -25,13 +28,47 @@ export default function ReviewStepPage({
 }) {
   const { projectId } = params;
   const router = useRouter();
+  const toast = useToast();
   const {
     reviewItems,
     workflow,
+    error,
     refreshReviewItems,
     refreshProject,
     refreshAttributes,
   } = useJobStep("review");
+
+  /**
+   * A decision moves the held field, the project's counters and possibly
+   * sibling jobs, so all three reads are re-run. The card surfaces its own
+   * failure; the toast is the receipt for the ones that land, because the card
+   * itself disappears from "needs your decision" the moment it succeeds.
+   */
+  const decide = useCallback(
+    async (
+      reviewId: string,
+      field: string,
+      input: {
+        action: "approve" | "edit" | "reject" | "unresolved";
+        value?: string;
+        propagate?: boolean;
+      }
+    ) => {
+      await api.submitReviewDecision(projectId, reviewId, input);
+      refreshReviewItems();
+      refreshProject();
+      refreshAttributes();
+      if (input.action !== "unresolved") {
+        toast.success(
+          `${field} — ${input.action}d`,
+          input.propagate
+            ? "Applied to every job carrying the same value."
+            : undefined
+        );
+      }
+    },
+    [projectId, refreshReviewItems, refreshProject, refreshAttributes, toast]
+  );
 
   const loading = reviewItems === undefined;
   const pending = (reviewItems ?? []).filter(isOpenReview);
@@ -53,8 +90,19 @@ export default function ReviewStepPage({
           Needs your decision ({pending.length})
         </p>
 
-        {loading && (
-          <p className="font-mono text-[11px] text-faint">Loading holds…</p>
+        {loading && !error && (
+          <div className="space-y-3">
+            <SkeletonCard bodyLines={4} />
+            <SkeletonCard bodyLines={3} />
+          </div>
+        )}
+
+        {error && (
+          <ErrorState
+            title="The holds could not be loaded"
+            error={new Error(error)}
+            onRetry={refreshReviewItems}
+          />
         )}
 
         {!loading && pending.length === 0 && (
@@ -73,12 +121,7 @@ export default function ReviewStepPage({
               <ReviewItemCard
                 key={item.id}
                 item={item}
-                onDecide={async (decision) => {
-                  await api.submitReviewDecision(projectId, item.id, decision);
-                  refreshReviewItems();
-                  refreshProject();
-                  refreshAttributes();
-                }}
+                onDecide={(input) => decide(item.id, item.field, input)}
               />
             ))}
           </div>
