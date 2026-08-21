@@ -14,6 +14,7 @@ import { SkeletonCard } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { FullScreenLoader } from "@/components/shared/FullScreenLoader";
 import { isOpenReview, stepHref } from "@/lib/workflow";
 
 /** Same rule the individual card uses for whether a decision propagates. */
@@ -45,11 +46,40 @@ export default function ReviewStepPage({
     refreshAttributes,
   } = useJobStep("review");
 
+  // Full-screen while a decision — single or bulk — is in flight. The UI used
+  // to just sit there until the backend answered; this makes the wait
+  // unmissable instead of looking frozen, and blocks every other card's
+  // buttons so a second decision cannot fire while the first is still being
+  // recorded.
+  const [singleBusy, setSingleBusy] = useState(false);
+  const [bulkAction, setBulkAction] = useState<"approve" | "reject">();
+  const [confirmingReject, setConfirmingReject] = useState(false);
+  const anyDecisionPending = singleBusy || bulkAction !== undefined;
+
+  const [decisionElapsed, setDecisionElapsed] = useState(0);
+  useEffect(() => {
+    if (!anyDecisionPending) {
+      setDecisionElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(
+      () => setDecisionElapsed(Math.floor((Date.now() - started) / 1000)),
+      1000
+    );
+    return () => clearInterval(timer);
+  }, [anyDecisionPending]);
+
   /**
    * A decision moves the held field, the project's counters and possibly
    * sibling jobs, so all three reads are re-run. The card surfaces its own
    * failure; the toast is the receipt for the ones that land, because the card
    * itself disappears from "needs your decision" the moment it succeeds.
+   *
+   * `singleBusy` wraps the whole request so the full-screen loader is up for
+   * exactly as long as the backend is working — it comes down on success *or*
+   * failure, and on failure the error re-throws so the originating card's own
+   * `useAsyncAction` still catches it and shows the retry affordance there.
    */
   const decide = useCallback(
     async (
@@ -61,24 +91,26 @@ export default function ReviewStepPage({
         propagate?: boolean;
       }
     ) => {
-      await api.submitReviewDecision(projectId, reviewId, input);
-      refreshReviewItems();
-      refreshProject();
-      refreshAttributes();
-      if (input.action !== "unresolved") {
-        toast.success(
-          `${field} — ${input.action}d`,
-          input.propagate
-            ? "Applied to every job carrying the same value."
-            : undefined
-        );
+      setSingleBusy(true);
+      try {
+        await api.submitReviewDecision(projectId, reviewId, input);
+        refreshReviewItems();
+        refreshProject();
+        refreshAttributes();
+        if (input.action !== "unresolved") {
+          toast.success(
+            `${field} — ${input.action}d`,
+            input.propagate
+              ? "Applied to every job carrying the same value."
+              : undefined
+          );
+        }
+      } finally {
+        setSingleBusy(false);
       }
     },
     [projectId, refreshReviewItems, refreshProject, refreshAttributes, toast]
   );
-
-  const [bulkAction, setBulkAction] = useState<"approve" | "reject">();
-  const [confirmingReject, setConfirmingReject] = useState(false);
 
   const loading = reviewItems === undefined;
   const pending = (reviewItems ?? []).filter(isOpenReview);
@@ -156,7 +188,7 @@ export default function ReviewStepPage({
                 variant="ghost"
                 size="sm"
                 className="border border-verified/30 bg-verified-soft text-verified hover:bg-verified/15"
-                disabled={bulkAction !== undefined}
+                disabled={anyDecisionPending}
                 loading={bulkAction === "approve"}
                 loadingLabel="Approving all…"
                 onClick={() => runBulk("approve")}
@@ -167,7 +199,7 @@ export default function ReviewStepPage({
                 variant="ghost"
                 size="sm"
                 className="border border-conflict/30 bg-conflict-soft text-conflict hover:bg-conflict/15"
-                disabled={bulkAction !== undefined}
+                disabled={anyDecisionPending}
                 onClick={() => setConfirmingReject(true)}
               >
                 <X size={13} /> Reject all
@@ -207,7 +239,7 @@ export default function ReviewStepPage({
               <ReviewItemCard
                 key={item.id}
                 item={item}
-                disabled={bulkAction !== undefined}
+                disabled={anyDecisionPending}
                 onDecide={(input) => decide(item.id, item.field, input)}
               />
             ))}
@@ -256,6 +288,20 @@ export default function ReviewStepPage({
           await runBulk("reject");
         }}
       />
+
+      {anyDecisionPending && (
+        <FullScreenLoader
+          label={
+            bulkAction === "approve"
+              ? "Approving all holds…"
+              : bulkAction === "reject"
+              ? "Rejecting all holds…"
+              : "Recording your decision…"
+          }
+          detail="This can touch sibling jobs carrying the same value — don't close this tab."
+          elapsed={decisionElapsed}
+        />
+      )}
     </div>
   );
 }

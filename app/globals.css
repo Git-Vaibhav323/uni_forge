@@ -20,9 +20,18 @@
  */
 
 :root {
-  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system,
-    sans-serif;
-  --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+  /* Site-wide typography: Times New Roman everywhere. Both the "sans" and
+     "mono" roles resolve to the same serif stack — nav, headings, body,
+     forms, cards, tables, loaders, dialogs and dashboards all read through
+     `font-sans`/`font-mono`/`var(--font-sans)`/`var(--font-mono)` (see
+     tailwind.config.ts `fontFamily` and the one inline use in
+     components/dashboard/Charts.tsx), and nothing else in the codebase sets
+     its own `font-family` — so changing these two variables is the whole
+     change, and no per-component font declaration can drift from it. */
+  --font-sans: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman No9 L",
+    serif;
+  --font-mono: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman No9 L",
+    serif;
 
   /* Warm editorial light palette. */
   --bg: 243 240 232; /* #F3F0E8 */

@@ -153,7 +153,7 @@ export default function NewProjectPage() {
           </CardBody>
         </Card>
 
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             {missing.length > 0 ? (
               <p className="text-[12px] text-review">

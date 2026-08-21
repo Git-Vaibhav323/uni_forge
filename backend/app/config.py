@@ -22,10 +22,24 @@ class Settings(BaseSettings):
     postgres_sslmode: str = "require"
 
     # Hybrid question engine — optional LLM ranking (free tier: Gemini or Groq).
-    # LLM_PROVIDER=off disables LLM; rules + evidence still apply.
+    # LLM_PROVIDER=off disables LLM; rules + evidence still apply. This legacy
+    # single-provider setting still drives the input phase (question planning,
+    # evidence extraction) directly — see shared/llm_ranker.py.
     llm_provider: str = "off"
     llm_api_key: str | None = None
     llm_model: str | None = None
+
+    # Report/file generation phase (services/generation_service): Groq is
+    # primary, Gemini is the fallback, OpenRouter is an additional fallback.
+    # Independent keys so more than one provider can be configured at once —
+    # otherwise there is nothing to fall over to. See
+    # services/generation_service/repository.py:_llm_settings.
+    groq_api_key: str | None = None
+    groq_model: str | None = None
+    gemini_api_key: str | None = None
+    gemini_model: str | None = None
+    openrouter_api_key: str | None = None
+    openrouter_model: str | None = None
 
     # Nameplate / image OCR (M7). Default OFF so the stack runs with no system
     # binaries installed — images are simply stored and read no facts, rather
@@ -47,6 +61,30 @@ class Settings(BaseSettings):
                 name=self.postgres_db,
                 sslmode=self.postgres_sslmode,
             )
+        return self
+
+    @model_validator(mode="after")
+    def apply_legacy_llm_key(self):
+        """Mirror LLM_PROVIDER/LLM_API_KEY onto the matching per-provider slot.
+
+        An existing .env that only sets the legacy pair (e.g. LLM_PROVIDER=
+        gemini, LLM_API_KEY=...) should keep working without duplicating the
+        key under GEMINI_API_KEY — this fills that slot in for it, but only
+        when the slot is still empty, so a dedicated GROQ_API_KEY/etc. always
+        wins.
+        """
+        legacy_targets = {
+            "gemini": ("gemini_api_key", "gemini_model"),
+            "groq": ("groq_api_key", "groq_model"),
+            "openrouter": ("openrouter_api_key", "openrouter_model"),
+        }
+        target = legacy_targets.get(self.llm_provider)
+        if target and self.llm_api_key:
+            key_field, model_field = target
+            if not getattr(self, key_field):
+                setattr(self, key_field, self.llm_api_key)
+            if not getattr(self, model_field):
+                setattr(self, model_field, self.llm_model)
         return self
 
 

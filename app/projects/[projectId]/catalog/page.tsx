@@ -9,6 +9,7 @@ import { CatalogRowDetail } from "@/components/catalog/CatalogRowDetail";
 import { CatalogSummaryBar } from "@/components/catalog/CatalogSummaryBar";
 import { CatalogTable } from "@/components/catalog/CatalogTable";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { FullScreenLoader } from "@/components/shared/FullScreenLoader";
 import { Button } from "@/components/ui/Button";
 import {
   CATALOG_STATUS_LABELS,
@@ -73,7 +74,14 @@ export default function CatalogStepPage({
     setBusy("export");
     setError(undefined);
     try {
-      const output = await api.generateOutput(projectId, DELIVERY_FORMAT_OUTPUT);
+      // A background prefetch may already have this ready — see JobProvider's
+      // readiness effect, which starts the same generation the moment the
+      // catalog step finishes processing. Join it instead of generating twice.
+      const prefetched = api.peekPrefetchedOutput(projectId, DELIVERY_FORMAT_OUTPUT);
+      if (prefetched) api.clearPrefetchedOutput(projectId, DELIVERY_FORMAT_OUTPUT);
+      const output = await (
+        prefetched ?? api.generateOutput(projectId, DELIVERY_FORMAT_OUTPUT)
+      );
       refreshOutputs();
       if (output.downloadUrl) {
         await api.downloadOutput(output);
@@ -200,6 +208,17 @@ export default function CatalogStepPage({
             )}
           </div>
         </div>
+      )}
+
+      {busy && (
+        <FullScreenLoader
+          label={busy === "enrich" ? "Re-running enrichment…" : "Building delivery file…"}
+          detail={
+            busy === "enrich"
+              ? "Re-classifying and re-describing every row in this feed."
+              : "Assembling the 252-column export from the enriched catalog."
+          }
+        />
       )}
     </div>
   );

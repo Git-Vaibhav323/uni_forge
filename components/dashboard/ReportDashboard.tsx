@@ -18,6 +18,7 @@ import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
 import { GenerationLoader } from "@/components/shared/GenerationLoader";
+import { FullScreenLoader } from "@/components/shared/FullScreenLoader";
 import { CompletenessGauge } from "@/components/shared/Meters";
 import { FieldStatusBadge } from "@/components/shared/StatusBadge";
 import { DownloadOutputButton } from "@/components/job/DownloadOutputButton";
@@ -32,7 +33,7 @@ import {
   extractExecutiveSummary,
   outputFormatLabel,
 } from "@/lib/analytics";
-import { stepHref } from "@/lib/workflow";
+import { outputTypeForProject, stepHref } from "@/lib/workflow";
 import { countUp, gsapReveal } from "@/lib/motion";
 import {
   CompletenessDonut,
@@ -127,11 +128,28 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
    * acknowledged instantly, a second click cannot fire a second generation
    * (`useAsyncAction` guards re-entry — the old handler could), and the wait
    * reports elapsed time rather than sitting on a disabled button.
+   *
+   * When the job reached "ready to generate" earlier — on the Catalog step,
+   * or just by loading this page with no holds open — `JobProvider` already
+   * kicked off this exact generation in the background. The first Print click
+   * joins that instead of starting a second one; any click after (there is
+   * already an `output`, so the button reads "Print again") always starts
+   * fresh, because the whole point of clicking it again is that the record
+   * may have changed since.
    */
   const print = useAsyncAction(
     async () => {
       if (!project) return undefined;
-      return api.generateOutput(projectId, project.goal);
+      const type = outputTypeForProject(project);
+      if (!output) {
+        const prefetched = api.peekPrefetchedOutput(project.id, type);
+        if (prefetched) {
+          api.clearPrefetchedOutput(project.id, type);
+          return prefetched;
+        }
+      }
+      api.clearPrefetchedOutput(project.id, type);
+      return api.generateOutput(project.id, type);
     },
     {
       onSuccess: () => {
@@ -279,7 +297,14 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
           )}
 
           {print.pending && (
-            <GenerationLoader className="mb-3" elapsed={print.elapsed} />
+            <>
+              <GenerationLoader className="mb-3" elapsed={print.elapsed} />
+              <FullScreenLoader
+                label={output ? "Printing again…" : "Generating your report…"}
+                detail="ForgeData is re-deriving every publishable field and checking each one carries a citation."
+                elapsed={print.elapsed}
+              />
+            </>
           )}
 
           {print.error && (

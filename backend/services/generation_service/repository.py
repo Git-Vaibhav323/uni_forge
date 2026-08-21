@@ -179,6 +179,23 @@ def _document_names(db: Session, project_id: str) -> tuple[str, ...]:
 
 
 def _llm_settings() -> LlmSettings:
+    """Report/file generation phase: Groq primary, Gemini fallback, OpenRouter
+    as an additional fallback (§5). Only providers with a configured key join
+    the chain; `complete_json` walks it in order and stops at the first one
+    that returns a usable response. Falls back to the legacy single
+    LLM_PROVIDER/LLM_API_KEY when none of the report-specific keys are set,
+    so an existing .env with only that pair keeps working unchanged.
+    """
+    chain: LlmSettings | None = None
+    for provider, api_key, model in (
+        ("openrouter", settings.openrouter_api_key, settings.openrouter_model),
+        ("gemini", settings.gemini_api_key, settings.gemini_model),
+        ("groq", settings.groq_api_key, settings.groq_model),
+    ):
+        if api_key:
+            chain = LlmSettings(provider=provider, api_key=api_key, model=model, fallback=chain)
+    if chain is not None:
+        return chain
     return LlmSettings(
         provider=settings.llm_provider,
         api_key=settings.llm_api_key,
@@ -653,6 +670,12 @@ def generate_output(
     if project_has_catalog(db, project.id):
         return _generate_delivery_format(db, project, DELIVERY_FORMAT)
 
+    # Reused below when building the report context — `collect_document_excerpts`
+    # replays cached evidence quotes but falls back to an S3 read + PDF/OCR pass
+    # when those are thin, so it is not free. It used to run a second,
+    # unconditional time right before `_build_context` even when this branch had
+    # already paid for it a moment earlier; now that result is kept.
+    document_excerpts: list | None = None
     excerpt_text = ""
     if project.goal == "replacement_recommendation" and replacement_job_needs_catalog(
         project, db
@@ -679,7 +702,8 @@ def generate_output(
             established, withheld, _attrs, _ev_map = _collect(db, project)
             snapshot = _RecordSnapshot(established=established, withheld=withheld)
         db.flush()
-    document_excerpts = collect_document_excerpts(db, project.id)
+    if document_excerpts is None:
+        document_excerpts = collect_document_excerpts(db, project.id)
     now = datetime.now(timezone.utc)
     output_id = _output_id()
     filename = output_filename(output_type, project.id)

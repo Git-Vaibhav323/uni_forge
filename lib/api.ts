@@ -88,6 +88,71 @@ function invalidateApi(prefix: string) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Report pre-generation (M8-adjacent: start Print's work before Print is
+// clicked, once the job has everything it needs).
+//
+// Keyed by `${projectId}:${type}` so the Catalog step (which always asks for
+// the delivery format) and the Report screen (which asks for the job's own
+// goal type — `outputTypeForProject` in lib/workflow.ts normalizes the two)
+// land on the same in-flight entry instead of starting two generations.
+// ---------------------------------------------------------------------------
+
+const prefetchedOutputs = new Map<string, Promise<OutputArtifact>>();
+
+function prefetchKey(projectId: string, type: string): string {
+  return `${projectId}:${type}`;
+}
+
+/**
+ * Start generating a report before the user asks for it. Safe to call more
+ * than once for the same job/type — later calls join the one already running
+ * rather than starting a second generation (the backend's own `find_active`
+ * job guard would catch a genuine race anyway; this avoids even making the
+ * second request).
+ */
+export function prefetchOutput(projectId: string, type: string): Promise<OutputArtifact> {
+  const key = prefetchKey(projectId, type);
+  const existing = prefetchedOutputs.get(key);
+  if (existing) return existing;
+
+  const promise = generateOutput(projectId, type).catch((err) => {
+    // A failed prefetch must not poison a later, explicit Print click — drop
+    // it so the next attempt (background retry or the user's own click)
+    // starts clean instead of replaying the same failure forever.
+    if (prefetchedOutputs.get(key) === promise) prefetchedOutputs.delete(key);
+    throw err;
+  });
+  prefetchedOutputs.set(key, promise);
+  return promise;
+}
+
+/** The in-flight or finished prefetch for this job/type, if one was started. */
+export function peekPrefetchedOutput(
+  projectId: string,
+  type: string
+): Promise<OutputArtifact> | undefined {
+  return prefetchedOutputs.get(prefetchKey(projectId, type));
+}
+
+/**
+ * Hand the prefetch to whoever asked for it and forget it — once consumed
+ * (or explicitly discarded because the record changed underneath it), the
+ * next Print click should start a fresh generation rather than replaying a
+ * stale one.
+ */
+export function clearPrefetchedOutput(projectId: string, type: string): void {
+  prefetchedOutputs.delete(prefetchKey(projectId, type));
+}
+
+/** The record changed under a job — any report already prepared is stale. */
+function clearPrefetchesForProject(projectId: string): void {
+  const prefix = `${projectId}:`;
+  for (const key of [...prefetchedOutputs.keys()]) {
+    if (key.startsWith(prefix)) prefetchedOutputs.delete(key);
+  }
+}
+
 // In-memory mutable copies so mock-mode actions (answer, approve, etc.)
 // visibly persist across navigation within a session.
 const state = {
@@ -489,6 +554,7 @@ export async function uploadDocument(
 
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi("GET:/api/projects");
+  clearPrefetchesForProject(projectId);
   return JSON.parse(body);
 }
 
@@ -531,6 +597,7 @@ export async function extractAttributes(
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi(`GET:/api/projects/${projectId}/questions`);
   invalidateApi(`GET:/api/projects/${projectId}/attributes`);
+  clearPrefetchesForProject(projectId);
 
   // The server accepts the work and returns a job; the OCR, the LLM call and
   // the per-source web fetches all happen behind that response. Callers get
@@ -605,6 +672,7 @@ export async function addWebSource(
   }
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi("GET:/api/projects");
+  clearPrefetchesForProject(projectId);
   return res.json();
 }
 
@@ -644,6 +712,9 @@ export async function answerQuestion(
     return q;
   }
   invalidateApi(`GET:/api/projects/${projectId}`);
+  // An answer can change what a report says, so a report prepared ahead of
+  // this one is no longer trustworthy — the next Print must regenerate.
+  clearPrefetchesForProject(projectId);
   try {
     return await http<Question>(
       `/api/projects/${projectId}/questions/${questionId}/answer`,
@@ -731,6 +802,9 @@ export async function submitReviewDecision(
   // touch sibling jobs — drop every cached view of this project and the list.
   invalidateApi(`GET:/api/projects/${projectId}`);
   invalidateApi("GET:/api/projects");
+  // Whatever the record looked like when a report was prepared ahead of time,
+  // this decision just changed it — never hand back that stale prefetch.
+  clearPrefetchesForProject(projectId);
   return http<ReviewItem>(`/api/reviews/${reviewId}/decision`, {
     method: "POST",
     body: JSON.stringify({ projectId, ...decision }),
@@ -906,9 +980,11 @@ export async function enrichCatalog(projectId: string): Promise<CatalogSummary> 
     await simulateLatency(900);
     return mockCatalogPage.summary;
   }
-  // Enrichment rewrites every line, so no cached page survives it.
+  // Enrichment rewrites every line, so no cached page survives it — and any
+  // delivery-format report prepared ahead of this run described the old rows.
   invalidateApi(`GET:/api/projects/${projectId}/catalog/lines`);
   invalidateApi(`GET:/api/projects/${projectId}`);
+  clearPrefetchesForProject(projectId);
   return http<CatalogSummary>(`/api/projects/${projectId}/catalog/enrich`, {
     method: "POST",
     what: "enrich the catalog",

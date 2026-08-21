@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef } from "react";
+import { createContext, useContext, useCallback, useEffect, useMemo, useRef } from "react";
+import * as api from "@/lib/api";
 import {
   useAttributes,
   useOutputs,
@@ -15,7 +16,14 @@ import type {
   Question,
   ReviewItem,
 } from "@/lib/types";
-import { deriveWorkflow, type StepId, type WorkflowView } from "@/lib/workflow";
+import {
+  deriveWorkflow,
+  hasUsableOutput,
+  outputTypeForProject,
+  readyToGenerate,
+  type StepId,
+  type WorkflowView,
+} from "@/lib/workflow";
 
 /**
  * One fetch per resource per job.
@@ -96,6 +104,45 @@ export function JobProvider({
     refreshReviewItems,
     refreshOutputs,
   ]);
+
+  /**
+   * Start preparing the report in the background the moment the job is ready
+   * for one — the same gate the Report screen's own Print button uses
+   * (`readyToGenerate`: no open review holds, and a catalog job's feed has
+   * finished processing). By the time the user reaches the Report step,
+   * Print's work is already done or well underway instead of starting cold.
+   *
+   * Fires at most once per project per readiness window: the ref remembers
+   * which project this tab has already kicked off, so re-renders (a poll, a
+   * tab switch) do not requeue it. A failed attempt is forgotten so the next
+   * readiness check retries; a successful one refreshes `outputs`/`project`
+   * so the app notices the report exists — the stepper, "Continue" on
+   * Evidence, and the hub's resume link all key off `hasUsableOutput`, so
+   * without this they would not see the prepared report until something else
+   * happened to refetch. (An answer or a re-enrichment after this point
+   * clears the prefetch via `clearPrefetchesForProject`, but this ref does
+   * not re-arm — the next Print simply generates fresh instead of joining a
+   * stale prefetch, which is correct, just not pre-warmed a second time.)
+   */
+  const prefetchedFor = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!projectData) return;
+    if (hasUsableOutput(outputData)) return;
+    if (!readyToGenerate(projectData, reviewData)) return;
+    if (prefetchedFor.current.has(projectData.id)) return;
+
+    prefetchedFor.current.add(projectData.id);
+    const type = outputTypeForProject(projectData);
+    api
+      .prefetchOutput(projectData.id, type)
+      .then(() => {
+        refreshOutputs();
+        refreshProject();
+      })
+      .catch(() => {
+        prefetchedFor.current.delete(projectData.id);
+      });
+  }, [projectData, outputData, reviewData, refreshOutputs, refreshProject]);
 
   // One derivation per step per data change, reused by the shell, the stepper,
   // the context menu and the step body — all of which ask for the same view.

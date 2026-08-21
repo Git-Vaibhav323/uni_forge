@@ -394,3 +394,36 @@ export function stepAfterEvidence(
 ): StepId {
   return reviewIsNeeded(project, reviewItems) ? "review" : "report";
 }
+
+/**
+ * The output `type` Printing this job actually produces.
+ *
+ * A catalog job's deliverable is always the delivery format, whatever goal it
+ * was created with — the backend redirects `POST /outputs` for one to the
+ * delivery CSV regardless of the `type` in the request body (see
+ * `generate_output` in the generation service). The frontend has to agree on
+ * the same type string wherever it asks for or caches that job's report —
+ * background pre-generation (Catalog step) and the Report screen's own Print
+ * button must key the same prefetch, or the prefetch is never reused.
+ */
+export function outputTypeForProject(project: Project): string {
+  return catalogIsRelevant(project) ? DELIVERY_FORMAT_OUTPUT : project.goal;
+}
+
+/**
+ * True once a job has everything Print needs: no open review holds, and — for
+ * a catalog job — the catalog documents have finished processing. Used both
+ * to enable the visible Print button and to decide when background
+ * pre-generation may start (§3) — the same gate, so a report is never
+ * prepared before the app itself considers the job ready to generate one.
+ */
+export function readyToGenerate(
+  project: Project | undefined,
+  reviewItems: ReviewItem[] | undefined
+): boolean {
+  if (!project) return false;
+  if (reviewIsNeeded(project, reviewItems)) return false;
+  if (!catalogIsRelevant(project)) return true;
+  const catalogDocs = project.documents.filter((doc) => doc.type === "catalog");
+  return catalogDocs.length > 0 && catalogDocs.every((doc) => doc.status === "processed");
+}

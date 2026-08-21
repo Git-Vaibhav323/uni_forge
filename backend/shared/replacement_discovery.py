@@ -232,6 +232,22 @@ def _synthetic_parts_from_record(
 
 
 def load_catalog_parts_for_project(db: Session, project_id: str) -> list[CatalogPart]:
+    """Read + parse every uploaded catalog CSV for this job.
+
+    Each call re-fetches every catalog document from object storage and
+    re-parses it, and a single `generate_output` for a replacement job used to
+    call this three times (discovery's own gate check, discovery's ranking
+    read, and fulfillment's "has an uploaded catalog?" check) — three S3
+    round-trips and three CSV parses for data that cannot have changed within
+    one request. Cache it on the session: one `generate_output` call owns one
+    fresh `Session` (see `shared/task_jobs.py:run_job`), so `db.info` is
+    exactly request-scoped and never serves another job's data.
+    """
+    cache_key = ("catalog_parts", project_id)
+    cached = db.info.get(cache_key)
+    if cached is not None:
+        return cached
+
     from services.evidence_service.repository import _read_pdf_bytes
 
     documents = list(
@@ -250,6 +266,7 @@ def load_catalog_parts_for_project(db: Session, project_id: str) -> list[Catalog
             parts.extend(parse_catalog_csv(data, filename=doc.filename))
         except Exception:
             continue
+    db.info[cache_key] = parts
     return parts
 
 

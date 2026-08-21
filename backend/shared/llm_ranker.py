@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
+# "openrouter/auto" lets OpenRouter route to whatever model is available/cheap
+# rather than pinning one — OpenRouter here is a fallback of last resort, not
+# the primary provider, so routing quality matters less than uptime.
+DEFAULT_OPENROUTER_MODEL = "openrouter/auto"
 LLM_TIMEOUT = 3.0
 
 # A rejected key or an unreachable host would otherwise cost every request the
@@ -73,9 +77,15 @@ def _note_failure() -> None:
 
 @dataclass(frozen=True)
 class LlmSettings:
-    provider: str  # off | gemini | groq
+    provider: str  # off | gemini | groq | openrouter
     api_key: str | None
     model: str | None = None
+    # Next provider to try when this one is disabled, times out, or returns
+    # nothing usable. `complete_json` walks this chain in order (§5/§6 — report
+    # generation runs Groq → Gemini → OpenRouter); question planning
+    # (`plan_next_question`) ignores it and always uses a single provider plus
+    # its own mute gate.
+    fallback: "LlmSettings | None" = None
 
     @property
     def enabled(self) -> bool:
@@ -239,22 +249,46 @@ def _call_groq(settings: LlmSettings, prompt: str) -> str | None:
     return choices[0].get("message", {}).get("content")
 
 
-def complete_json(
+def _call_openrouter(
+    settings: LlmSettings, prompt: str, *, timeout: float, max_tokens: int, temperature: float
+) -> str | None:
+    model = settings.model or DEFAULT_OPENROUTER_MODEL
+    response = httpx.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {settings.api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": model,
+            "messages": [
+                {"role": "system", "content": "Respond with valid JSON only."},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        },
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    body = response.json()
+    choices = body.get("choices") or []
+    if not choices:
+        return None
+    return choices[0].get("message", {}).get("content")
+
+
+def _complete_json_single(
     settings: LlmSettings,
     prompt: str,
     *,
-    timeout: float = 30.0,
-    max_tokens: int = 1024,
-    temperature: float = 0.2,
+    timeout: float,
+    max_tokens: int,
+    temperature: float,
 ) -> str | None:
-    """Call the configured LLM and return raw JSON text (no mute gate).
-
-    Used for heavier one-shot tasks such as output solution generation at
-    print time. Question planning keeps its own shorter timeout + mute logic.
-    """
+    """One provider, one attempt. `None` means "try the next one in the chain"."""
     if not settings.enabled:
         return None
-
     try:
         if settings.provider == "gemini":
             model = settings.model or DEFAULT_GEMINI_MODEL
@@ -313,9 +347,43 @@ def complete_json(
             if not choices:
                 return None
             return choices[0].get("message", {}).get("content")
+        if settings.provider == "openrouter":
+            return _call_openrouter(
+                settings, prompt, timeout=timeout, max_tokens=max_tokens, temperature=temperature
+            )
     except Exception as exc:
-        logger.warning("LLM completion failed (%s)", exc)
+        logger.warning("LLM completion failed (provider=%s): %s", settings.provider, exc)
         return None
+    return None
+
+
+def complete_json(
+    settings: LlmSettings,
+    prompt: str,
+    *,
+    timeout: float = 30.0,
+    max_tokens: int = 1024,
+    temperature: float = 0.2,
+) -> str | None:
+    """Call the configured LLM and return raw JSON text (no mute gate).
+
+    Used for heavier one-shot tasks such as output solution generation at
+    print time. Question planning keeps its own shorter timeout + mute logic.
+
+    Walks `settings.fallback` when the current provider is disabled, errors,
+    times out, or returns nothing usable — report generation configures this
+    as Groq → Gemini → OpenRouter (see `services/generation_service/
+    repository.py:_llm_settings`); a single-provider `LlmSettings` (no
+    `fallback` set) behaves exactly as before, one attempt, one budget.
+    """
+    current: LlmSettings | None = settings
+    while current is not None:
+        result = _complete_json_single(
+            current, prompt, timeout=timeout, max_tokens=max_tokens, temperature=temperature
+        )
+        if result:
+            return result
+        current = current.fallback
     return None
 
 
