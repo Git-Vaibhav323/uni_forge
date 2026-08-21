@@ -89,12 +89,12 @@ export function FilterTabs<T extends string>({
       ref={listRef}
       role="tablist"
       aria-label={label}
-      className="glass relative flex flex-wrap gap-1 rounded-xl p-1"
+      className="glass relative flex flex-wrap gap-1 rounded-md p-1"
     >
       <span
         ref={indicatorRef}
         aria-hidden
-        className="glass absolute inset-y-1 left-0 rounded-lg !border-[rgb(var(--accent)/0.25)] !bg-[rgb(var(--accent)/0.12)] !shadow-[0_0_12px_0_rgb(var(--glow-accent)/0.25)]"
+        className="absolute inset-y-1 left-0 rounded border border-accent/25 bg-accent-soft"
       />
       {tabs.map((tab, index) => {
         const active = tab.id === value;

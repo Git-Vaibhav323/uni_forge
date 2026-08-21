@@ -47,7 +47,7 @@ export function QuestionCard({
   const answer = question.inputType === "text" || question.inputType === "number" ? text : selected;
 
   return (
-    <div ref={rootRef} className="glass rounded-xl p-5">
+    <div ref={rootRef} className="glass rounded-md p-5">
       <div className="mb-3 flex items-center gap-2">
         <HelpCircle size={16} className="text-review" />
         <span
@@ -75,7 +75,7 @@ export function QuestionCard({
                 type="button"
                 onClick={() => setSelected(opt)}
                 className={cn(
-                  "glass-hover rounded-xl border px-3 py-2 text-left text-[13px] transition-colors",
+                  "glass-hover rounded-md border px-3 py-2 text-left text-[13px] transition-colors",
                   selected === opt
                     ? "border-[rgb(var(--glow-accent)/0.4)] bg-[rgb(var(--glow-accent)/0.85)] text-accent-contrast"
                     : "border-[var(--glass-border-soft)] bg-[var(--glass-bg-2)] hover:border-[rgb(var(--accent)/0.3)]"

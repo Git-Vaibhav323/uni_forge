@@ -119,7 +119,7 @@ function ToastRow({
   return (
     <div
       className={cn(
-        "glass pointer-events-auto flex items-start gap-2.5 rounded-xl px-3 py-2.5",
+        "glass pointer-events-auto flex items-start gap-2.5 rounded-md px-3 py-2.5",
         "shadow-glass-lg animate-toast-in motion-reduce:animate-none"
       )}
     >

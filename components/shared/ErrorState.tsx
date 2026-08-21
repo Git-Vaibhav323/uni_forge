@@ -55,8 +55,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "rounded-xl border backdrop-blur-md",
-        "border-[rgb(var(--glow-conflict)/0.3)] bg-[rgb(var(--glow-conflict)/0.08)]",
+        "rounded-md border border-conflict/30 bg-conflict-soft",
         compact
           ? "flex flex-wrap items-start gap-2.5 px-3 py-2.5"
           : "flex flex-wrap items-start gap-3 px-4 py-3.5"

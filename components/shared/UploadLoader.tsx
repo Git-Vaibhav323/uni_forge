@@ -36,13 +36,18 @@ export function UploadLoader({ files }: { files: UploadProgress[] }) {
             <span className="min-w-0 flex-1 truncate text-[13px]">
               {file.name}
             </span>
-            <span className="num shrink-0 font-mono text-[11px] text-faint">
+            <span
+              className={cn(
+                "num shrink-0 font-mono text-[11px]",
+                file.state === "processing" ? "text-conflict" : "text-faint"
+              )}
+            >
               {file.state === "done"
                 ? "Added"
                 : file.state === "error"
                 ? "Failed"
                 : file.state === "processing"
-                ? "Processing"
+                ? "● Processing"
                 : file.percent !== undefined
                 ? `${file.percent}%`
                 : "Uploading"}
@@ -57,7 +62,7 @@ export function UploadLoader({ files }: { files: UploadProgress[] }) {
                   style={{ transform: `scaleX(${file.percent / 100})` }}
                 />
               ) : (
-                <div className="absolute inset-y-0 w-1/3 animate-indeterminate-bar bg-accent" />
+                <div className="absolute inset-y-0 w-1/3 animate-indeterminate-bar bg-conflict" />
               )}
             </div>
           )}
@@ -83,6 +88,12 @@ function StateIcon({ state }: { state: UploadProgress["state"] }) {
     return <FileText size={14} className="shrink-0 text-conflict" />;
   }
   return (
-    <Loader2 size={14} className="shrink-0 animate-spin text-muted" />
+    <Loader2
+      size={14}
+      className={cn(
+        "shrink-0 animate-spin",
+        state === "processing" ? "text-conflict" : "text-muted"
+      )}
+    />
   );
 }

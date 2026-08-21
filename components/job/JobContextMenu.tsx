@@ -94,7 +94,7 @@ export function JobContextMenu({
         aria-expanded={open}
         aria-label="Open job context: your inputs, question history, previous steps"
         className={
-          "glass inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[13px] " +
+          "glass inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] " +
           "transition-colors duration-micro " +
           (open
             ? "border-[rgb(var(--glow-accent)/0.35)] bg-[rgb(var(--glow-accent)/0.12)] text-ink"
@@ -124,7 +124,7 @@ export function JobContextMenu({
             role="dialog"
             aria-modal="true"
             aria-label="Job context"
-            className="glass-panel relative flex h-full w-full animate-slide-in-right flex-col rounded-l-2xl sm:w-[26rem]"
+            className="glass-panel relative flex h-full w-full animate-slide-in-right flex-col rounded-l-lg sm:w-[26rem]"
           >
             <div className="flex items-center justify-between border-b border-[var(--glass-border-soft)] px-4 py-3">
               <div className="min-w-0">

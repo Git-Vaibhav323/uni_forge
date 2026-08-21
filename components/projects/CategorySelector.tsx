@@ -11,7 +11,7 @@ export function CategorySelector({
   onChange: (categoryId: string) => void;
 }) {
   return (
-    <div className="glass-input max-h-72 divide-y divide-[var(--glass-border-soft)] overflow-y-auto rounded-xl">
+    <div className="glass-input max-h-72 divide-y divide-[var(--glass-border-soft)] overflow-y-auto rounded-md">
       {WORK_CATEGORIES.map((category) => {
         const active = value === category.id;
         return (

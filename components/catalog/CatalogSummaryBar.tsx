@@ -11,7 +11,7 @@ export function CatalogSummaryBar({ summary }: { summary: CatalogSummary }) {
     summary.total ? Math.round((100 * part) / summary.total) : 0;
 
   return (
-    <div className="glass rounded-xl">
+    <div className="glass rounded-md">
       <div className="grid grid-cols-2 divide-[var(--glass-border-soft)] sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
         <Stat label="Rows" value={summary.total.toLocaleString()} />
         <Stat

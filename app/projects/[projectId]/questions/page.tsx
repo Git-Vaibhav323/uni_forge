@@ -114,7 +114,7 @@ export default function QuestionsStepPage({
       )}
 
       {loading && (
-        <div className="glass rounded-xl p-5">
+        <div className="glass rounded-md p-5">
           <Skeleton className="mb-3 h-3 w-40" />
           <Skeleton className="mb-2 h-4 w-3/4" />
           <SkeletonText lines={2} className="mb-4" />

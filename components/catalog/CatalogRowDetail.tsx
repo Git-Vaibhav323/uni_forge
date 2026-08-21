@@ -79,7 +79,7 @@ export function CatalogRowDetail({ line }: { line: CatalogLine }) {
   const withheldCount = Object.keys(line.withheld).length;
 
   return (
-    <div className="glass rounded-xl">
+    <div className="glass rounded-md">
       <header className="border-b border-[var(--glass-border-soft)] px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[13px]">{line.mfgPartNum}</span>

@@ -22,29 +22,25 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants: Record<Variant, string> = {
-  // Orange acrylic — the one genuinely primary action on a screen, so it's
-  // the only surface that gets a real glow. Translucent, not a flat fill.
+  // Solid accent fill — the one genuinely primary action on a screen. Flat,
+  // not glowing; the only motion is a slightly darker hover fill.
   primary:
-    "rounded-xl border border-[rgb(var(--glow-accent)/0.4)] bg-[rgb(var(--glow-accent)/0.85)] text-accent-contrast " +
-    "shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_0_0_1px_rgb(var(--glow-accent)/0.15),0_8px_20px_-6px_rgb(var(--glow-accent)/0.45)] " +
-    "hover:bg-[rgb(var(--glow-accent)/0.95)] hover:shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_0_0_1px_rgb(var(--glow-accent)/0.25),0_10px_28px_-6px_rgb(var(--glow-accent)/0.6)] " +
-    "active:brightness-95 " +
-    "disabled:border-line-strong disabled:bg-line-strong disabled:text-faint disabled:shadow-none",
-  // Clear glass — a real translucent surface, not a bordered white box.
+    "rounded-md bg-accent text-accent-contrast " +
+    "hover:bg-accent-hover active:brightness-95 " +
+    "disabled:bg-line-strong disabled:text-faint",
+  // A bordered surface, restrained hover — no translucency effect.
   secondary:
-    "glass rounded-xl text-ink hover:bg-[var(--glass-bg-3)] " +
-    "active:bg-[var(--glass-bg-2)] disabled:text-faint disabled:shadow-none",
+    "rounded-md border border-line bg-panel text-ink hover:border-line-strong hover:bg-hover " +
+    "active:bg-line/40 disabled:text-faint",
   ghost:
-    "rounded-xl text-ink hover:glass hover:bg-[var(--glass-bg-2)] active:bg-[var(--glass-bg-1)] " +
-    "disabled:text-faint disabled:hover:bg-transparent disabled:hover:shadow-none",
-  // Subtle red-tinted glass — a clear destructive affordance without a solid
-  // alarm-red fill.
+    "rounded-md text-ink hover:bg-hover active:bg-line/60 " +
+    "disabled:text-faint disabled:hover:bg-transparent",
+  // A tinted surface in the danger tone — a clear destructive affordance
+  // without a solid alarm-red fill.
   danger:
-    "rounded-xl border border-[rgb(var(--glow-conflict)/0.35)] bg-[rgb(var(--glow-conflict)/0.12)] text-conflict " +
-    "shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] backdrop-blur-md " +
-    "hover:bg-[rgb(var(--glow-conflict)/0.2)] hover:border-[rgb(var(--glow-conflict)/0.5)] " +
-    "active:bg-[rgb(var(--glow-conflict)/0.28)] " +
-    "disabled:border-line-strong disabled:bg-line-strong disabled:text-faint disabled:shadow-none",
+    "rounded-md border border-conflict/30 bg-conflict-soft text-conflict " +
+    "hover:border-conflict/50 hover:bg-conflict/15 active:bg-conflict/20 " +
+    "disabled:border-line-strong disabled:bg-line-strong disabled:text-faint",
 };
 
 const sizes: Record<Size, string> = {

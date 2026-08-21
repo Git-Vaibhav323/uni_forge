@@ -42,17 +42,17 @@ export function RunningOperation({
       role="status"
       aria-live="polite"
       className={cn(
-        "glass flex flex-wrap items-start gap-3 rounded-xl px-4 py-3",
+        "glass flex flex-wrap items-start gap-3 rounded-md px-4 py-3",
         className
       )}
     >
       <Loader2
         size={15}
-        className="mt-0.5 shrink-0 animate-spin text-muted motion-reduce:animate-none"
+        className="mt-0.5 shrink-0 animate-spin text-conflict motion-reduce:animate-none"
       />
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-medium text-ink">
-          {label}
+          <span className="text-conflict">● Processing</span> — {label}
           {elapsed > 0 && (
             <span className="num ml-2 font-mono text-[11px] font-normal text-faint">
               {formatElapsed(elapsed)}

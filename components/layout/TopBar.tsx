@@ -33,7 +33,7 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
   return (
     <header
       className={cn(
-        "glass-panel sticky top-3 z-40 mx-3 flex h-11 shrink-0 items-center gap-2 rounded-2xl",
+        "glass-panel sticky top-3 z-40 mx-3 flex h-11 shrink-0 items-center gap-2 rounded-lg",
         "px-3 sm:px-5"
       )}
     >
@@ -76,10 +76,10 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
       <div className="ml-auto flex items-center gap-3">
         <span
           className={cn(
-            "hidden items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] sm:inline-flex",
+            "hidden items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] sm:inline-flex",
             live
-              ? "border-[rgb(var(--glow-verified)/0.3)] bg-[rgb(var(--glow-verified)/0.1)] text-verified"
-              : "border-[rgb(var(--glow-review)/0.3)] bg-[rgb(var(--glow-review)/0.1)] text-review"
+              ? "border-verified/30 bg-verified-soft text-verified"
+              : "border-review/30 bg-review-soft text-review"
           )}
           title={
             live
@@ -87,23 +87,16 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
               : "No backend connected — reading the local mock drawer"
           }
         >
-          {/* A real glow, not a flat dot: a blurred halo pulses behind a
-              steady core, so it reads as a live system indicator rather than
-              a decoration. Freezes under prefers-reduced-motion globally. */}
-          <span aria-hidden className="relative flex h-1.5 w-1.5">
-            <span
-              className={cn(
-                "absolute inline-flex h-full w-full animate-pulse-glow rounded-full blur-[2px]",
-                live ? "bg-verified" : "bg-review"
-              )}
-            />
-            <span
-              className={cn(
-                "relative inline-flex h-1.5 w-1.5 rounded-full",
-                live ? "bg-verified" : "bg-review"
-              )}
-            />
-          </span>
+          {/* A quiet breathing dot, not a glow — proves the indicator is a
+              live system status rather than a static decoration, without a
+              blurred halo. Freezes under prefers-reduced-motion globally. */}
+          <span
+            aria-hidden
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 animate-pulse-soft rounded-full",
+              live ? "bg-verified" : "bg-review"
+            )}
+          />
           {live ? "Live" : "Mock"}
         </span>
       </div>

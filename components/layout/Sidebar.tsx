@@ -53,7 +53,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "glass-panel flex h-[calc(100vh-1.5rem)] shrink-0 flex-col rounded-2xl",
+        "glass-panel flex h-[calc(100vh-1.5rem)] shrink-0 flex-col rounded-lg",
         "transition-[width] duration-panel ease-forge",
         collapsed ? "w-[3.75rem]" : "w-[14.5rem]",
         inDrawer ? "h-full w-[15rem] rounded-none" : "m-3"
@@ -177,12 +177,12 @@ function NavLink({
       // for screen readers either way.
       title={collapsed ? item.label : undefined}
       className={cn(
-        "group relative flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px]",
+        "group relative flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px]",
         "transition-colors duration-micro",
         collapsed && "justify-center px-0",
         active
-          ? "border border-[rgb(var(--glow-accent)/0.25)] bg-[rgb(var(--glow-accent)/0.12)] font-medium text-ink"
-          : "border border-transparent text-muted hover:bg-[var(--glass-bg-2)] hover:text-ink"
+          ? "border border-accent/25 bg-accent-soft font-medium text-ink"
+          : "border border-transparent text-muted hover:bg-hover hover:text-ink"
       )}
     >
       {/* The accent rail. Scales from the centre so activation reads as the
@@ -215,7 +215,7 @@ function ForgeMark() {
   return (
     <span
       aria-hidden
-      className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-ink text-paper shadow-[0_0_10px_0_rgb(var(--glow-accent)/0.35)]"
+      className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-ink text-paper"
     >
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
         <path

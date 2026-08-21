@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, ShieldCheck, X } from "lucide-react";
 import * as api from "@/lib/api";
+import type { ReviewItem } from "@/lib/types";
 import { useJobStep } from "@/components/job/JobProvider";
 import { ReviewItemCard } from "@/components/review/ReviewItemCard";
 import { Card } from "@/components/ui/Card";
@@ -12,7 +13,13 @@ import { useToast } from "@/components/ui/Toast";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ErrorState } from "@/components/shared/ErrorState";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { isOpenReview, stepHref } from "@/lib/workflow";
+
+/** Same rule the individual card uses for whether a decision propagates. */
+function isBulkFix(item: ReviewItem): boolean {
+  return item.issueType === "bulk_propagation" || (item.affectedProducts ?? 0) > 1;
+}
 
 /**
  * Step 4, conditional.
@@ -70,11 +77,66 @@ export default function ReviewStepPage({
     [projectId, refreshReviewItems, refreshProject, refreshAttributes, toast]
   );
 
+  const [bulkAction, setBulkAction] = useState<"approve" | "reject">();
+  const [confirmingReject, setConfirmingReject] = useState(false);
+
   const loading = reviewItems === undefined;
   const pending = (reviewItems ?? []).filter(isOpenReview);
   const resolved = (reviewItems ?? []).filter((r) => !isOpenReview(r));
   const nothingToReview =
     !loading && reviewItems!.length === 0 && !workflow.needsReview;
+
+  /**
+   * Loops the exact same `submitReviewDecision` call the individual card
+   * buttons make, once per currently-listed open item — no bulk endpoint.
+   * Sequential, not `Promise.all`: a decision can propagate to sibling jobs
+   * and change shared counters, and this app already treats one decision at
+   * a time as the unit of consistency (see `ReviewItemCard`'s own comment on
+   * why decisions need a `try/finally` instead of a fire-and-forget call).
+   *
+   * Failures are collected, not swallowed — a bulk action that silently
+   * drops three failures and reports "done" would be worse than useless on a
+   * screen whose entire point is that a hold either got decided or it did not.
+   */
+  const runBulk = useCallback(
+    async (action: "approve" | "reject") => {
+      const items = pending;
+      if (items.length === 0) return;
+      setBulkAction(action);
+      let succeeded = 0;
+      const failed: string[] = [];
+      for (const item of items) {
+        try {
+          await api.submitReviewDecision(projectId, item.id, {
+            action,
+            value: action === "approve" ? item.proposedValue : undefined,
+            propagate: isBulkFix(item),
+          });
+          succeeded += 1;
+        } catch (err) {
+          failed.push(item.field);
+        }
+      }
+      refreshReviewItems();
+      refreshProject();
+      refreshAttributes();
+      if (failed.length === 0) {
+        toast.success(
+          `${succeeded} field${succeeded === 1 ? "" : "s"} ${action}d`,
+          "Every listed hold was recorded."
+        );
+      } else {
+        toast.error(
+          `${succeeded} of ${items.length} recorded`,
+          `${failed.length} did not go through (${failed.slice(0, 3).join(", ")}${
+            failed.length > 3 ? ", …" : ""
+          }). Decide those individually below.`
+        );
+      }
+      setBulkAction(undefined);
+    },
+    [pending, projectId, refreshReviewItems, refreshProject, refreshAttributes, toast]
+  );
 
   // No holds and no history: this step is not part of the job.
   useEffect(() => {
@@ -86,9 +148,33 @@ export default function ReviewStepPage({
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <p className="label-caps mb-2">
-          Needs your decision ({pending.length})
-        </p>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="label-caps">Needs your decision ({pending.length})</p>
+          {pending.length > 0 && (
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="border border-verified/30 bg-verified-soft text-verified hover:bg-verified/15"
+                disabled={bulkAction !== undefined}
+                loading={bulkAction === "approve"}
+                loadingLabel="Approving all…"
+                onClick={() => runBulk("approve")}
+              >
+                <Check size={13} /> Accept all
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="border border-conflict/30 bg-conflict-soft text-conflict hover:bg-conflict/15"
+                disabled={bulkAction !== undefined}
+                onClick={() => setConfirmingReject(true)}
+              >
+                <X size={13} /> Reject all
+              </Button>
+            </div>
+          )}
+        </div>
 
         {loading && !error && (
           <div className="space-y-3">
@@ -121,6 +207,7 @@ export default function ReviewStepPage({
               <ReviewItemCard
                 key={item.id}
                 item={item}
+                disabled={bulkAction !== undefined}
                 onDecide={(input) => decide(item.id, item.field, input)}
               />
             ))}
@@ -153,6 +240,22 @@ export default function ReviewStepPage({
           Continue to report <ArrowRight size={14} />
         </Button>
       </div>
+
+      <ConfirmDialog
+        open={confirmingReject}
+        title="Reject all evidence?"
+        description={`This will reject all ${pending.length} currently listed hold${
+          pending.length === 1 ? "" : "s"
+        }. Each one can still be re-decided individually afterward, but this cannot be undone in bulk.`}
+        confirmLabel="Reject all"
+        danger
+        busy={bulkAction === "reject"}
+        onCancel={() => setConfirmingReject(false)}
+        onConfirm={async () => {
+          setConfirmingReject(false);
+          await runBulk("reject");
+        }}
+      />
     </div>
   );
 }

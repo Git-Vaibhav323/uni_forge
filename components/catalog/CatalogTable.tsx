@@ -37,7 +37,7 @@ export function CatalogTable({
   onSelect: (line: CatalogLine) => void;
 }) {
   return (
-    <div className="glass overflow-x-auto rounded-xl">
+    <div className="glass overflow-x-auto rounded-md">
       <table className="w-full border-collapse text-left text-[13px]">
         <thead>
           <tr className="border-b border-[var(--glass-border-soft)]">

@@ -96,7 +96,7 @@ export function AddWebSourceCard({
               onChange={(e) => setHtml(e.target.value)}
               rows={5}
               placeholder="Paste the page HTML. The URL above is kept as the citation source."
-              className="glass-input w-full rounded-xl px-3 py-2 font-mono text-[12px] text-ink placeholder:text-faint focus:outline-none focus:shadow-[inset_0_1px_3px_rgb(22_24_23/0.06),0_0_0_3px_rgb(var(--accent)/0.18)]"
+              className="glass-input w-full rounded-md px-3 py-2 font-mono text-[12px] text-ink placeholder:text-faint focus:outline-none focus:shadow-[inset_0_1px_3px_rgb(22_24_23/0.06),0_0_0_3px_rgb(var(--accent)/0.18)]"
             />
           </div>
         )}

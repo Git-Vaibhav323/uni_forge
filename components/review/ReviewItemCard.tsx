@@ -36,6 +36,7 @@ const severityTone: Record<Severity, string> = {
 export function ReviewItemCard({
   item,
   onDecide,
+  disabled = false,
 }: {
   item: ReviewItem;
   onDecide: (decision: {
@@ -43,6 +44,9 @@ export function ReviewItemCard({
     value?: string;
     propagate?: boolean;
   }) => Promise<void> | void;
+  /** True while a bulk action elsewhere on the page is running, so this
+   * card's own buttons can't fire a conflicting decision on the same item. */
+  disabled?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(item.proposedValue ?? "");
@@ -70,7 +74,11 @@ export function ReviewItemCard({
     { successMs: 0 }
   );
 
-  const submitting = decision.pending;
+  // `submitting` disables every button on this card; `decision.pending` alone
+  // decides whether it also shows a spinner — a card sitting idle while a
+  // bulk action runs elsewhere should look disabled, not like it is itself
+  // mid-request.
+  const submitting = decision.pending || disabled;
 
   function decide(
     action: "approve" | "edit" | "reject" | "unresolved",
@@ -159,7 +167,8 @@ export function ReviewItemCard({
               <Button
                 size="sm"
                 variant="primary"
-                loading={submitting}
+                disabled={submitting}
+                loading={decision.pending}
                 loadingLabel="Saving…"
                 onClick={() => decide("edit", editValue)}
               >
@@ -179,7 +188,8 @@ export function ReviewItemCard({
               <Button
                 size="sm"
                 variant="primary"
-                loading={submitting}
+                disabled={submitting}
+                loading={decision.pending}
                 loadingLabel={isBulk ? "Propagating…" : "Recording…"}
                 onClick={() => decide("approve", item.proposedValue)}
               >

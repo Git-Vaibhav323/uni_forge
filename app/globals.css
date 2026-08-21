@@ -3,17 +3,20 @@
 @tailwind utilities;
 
 /**
- * Theme tokens.
+ * Theme tokens — evidence-intelligence workspace palette.
  *
  * Every colour in the app resolves through these variables, so a component
  * written once works in both themes without a single `dark:` class. The
- * Tailwind names stayed the same (`bg-panel`, `text-ink`, `border-line`) —
- * only what they point at changed, which is why ~450 existing usages picked up
- * dark mode without being touched.
+ * canonical names below (`--bg`, `--surface`, `--text-primary`, `--accent`,
+ * `--success`, `--warning`, `--danger`, …) are the ones new code should use.
+ * Everything under "legacy aliases" repoints the ~450 existing Tailwind
+ * usages (`bg-panel`, `text-ink`, `border-line`, `text-verified`, …) at the
+ * same values, so the whole app picks up this palette without being touched
+ * file by file — the same trick that already let dark mode ship without a
+ * `dark:` class anywhere.
  *
- * Dark mode is designed, not inverted: elevation comes from surfaces stepping
- * up (#101315 → #171A1D → #1D2225) against a near-black ground, not from
- * shadows, which barely read on dark surfaces anyway.
+ * Dark mode is designed, not inverted: it uses its own text/accent values
+ * tuned for a dark ground, not the light values run backwards.
  */
 
 :root {
@@ -21,156 +24,161 @@
     sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, monospace;
 
-  /* Ground and surfaces */
-  --paper: 245 245 242; /* #F5F5F2 */
-  --panel: 255 255 255; /* #FFFFFF */
-  --surface-soft: 250 250 247; /* #FAFAF7 */
-  --surface-raised: 255 255 255;
-  --hover: 240 240 235;
+  /* Warm editorial light palette. */
+  --bg: 243 240 232; /* #F3F0E8 */
+  --surface: 251 249 244; /* #FBF9F4 */
+  --surface-elevated: 255 255 255; /* #FFFFFF */
 
-  /* Lines */
-  --line: 227 227 221; /* #E3E3DD */
-  --line-strong: 205 205 197;
+  --text-primary: 32 35 33; /* #202321 */
+  --text-secondary: 109 113 107; /* #6D716B */
+  --text-muted: 146 149 142; /* #92958E */
 
-  /* Text */
-  --ink: 22 24 23; /* #161817 */
-  --muted: 100 106 101; /* #646A65 */
-  --faint: 146 151 144; /* #929790 */
+  --border: 221 216 204; /* #DDD8CC */
+  --border-strong: 201 196 184; /* #C9C4B8 */
 
-  /* Forge accent — used sparingly, and only where something is genuinely
-     primary. It is the one colour that carries brand. */
-  --accent: 217 107 50; /* #D96B32 */
-  --accent-soft: 250 238 230;
+  --accent: 47 111 104; /* #2F6F68 */
+  --accent-hover: 37 91 85; /* #255B55 */
+  --accent-soft: 227 238 235; /* #E3EEEB */
   --accent-contrast: 255 255 255;
 
-  /* Semantic */
-  --verified: 47 110 78;
-  --verified-soft: 228 239 232;
-  --review: 167 90 10;
-  --review-soft: 245 233 217;
-  --conflict: 154 46 46;
-  --conflict-soft: 243 225 225;
-  --missing: 107 105 96;
-  --missing-soft: 237 236 231;
+  --danger: 180 35 24; /* #B42318 — "processing" red doubles as the danger tone */
+  --danger-soft: 248 228 226; /* #F8E4E2 */
+  --success: 63 111 74; /* #3F6F4A */
+  --success-soft: 230 239 231; /* #E6EFE7 */
+  --warning: 169 104 37; /* #A96825 */
+  --warning-soft: 244 232 216; /* #F4E8D8 */
 
   /* Skeleton shimmer, per theme — a light sweep on a dark base is wrong. */
-  --skeleton-base: 232 232 226;
+  --skeleton-base: 232 230 222;
   --skeleton-sweep: 255 255 255;
 
-  --shadow-raised: 0 1px 2px rgb(22 24 23 / 0.05);
-  --shadow-overlay: 0 1px 2px rgb(22 24 23 / 0.06), 0 8px 24px -8px rgb(22 24 23 / 0.18);
+  /* Restrained shadows — the only elevation cue this theme uses, on purpose:
+     no blur, no glow, a hairline of depth. */
+  --shadow-raised: 0 1px 2px rgb(32 35 33 / 0.05);
+  --shadow-overlay: 0 1px 2px rgb(32 35 33 / 0.06), 0 8px 20px -10px rgb(32 35 33 / 0.16);
 
-  /* Glass system — three translucency tiers over the atmospheric background.
-     Values are plain rgba() (not the rgb(var(--x)/<alpha>) token pattern used
-     elsewhere) because glass needs its own opacity baked in per tier, not a
-     caller-supplied one. */
-  --glass-bg-1: rgba(255, 255, 255, 0.55); /* primary: cards */
-  --glass-bg-2: rgba(255, 255, 255, 0.4); /* secondary: recessed inputs */
-  --glass-bg-3: rgba(255, 255, 255, 0.7); /* elevated: nav, drawers, modals */
-  --glass-border: rgba(255, 255, 255, 0.5);
-  --glass-border-soft: rgba(22, 24, 23, 0.06);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  --glass-shadow: 0 4px 16px -4px rgb(22 24 23 / 0.1), 0 1px 2px rgb(22 24 23 / 0.04);
-  --glass-shadow-lg: 0 16px 40px -12px rgb(22 24 23 / 0.18), 0 2px 8px rgb(22 24 23 / 0.06);
+  /* --- Legacy aliases: repoint existing usages at the palette above --- */
+  --paper: var(--bg);
+  --panel: var(--surface);
+  --surface-soft: var(--surface);
+  --surface-raised: var(--surface-elevated);
+  --hover: var(--border);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --ink: var(--text-primary);
+  --muted: var(--text-secondary);
+  --faint: var(--text-muted);
+  --verified: var(--success);
+  --verified-soft: var(--success-soft);
+  --review: var(--warning);
+  --review-soft: var(--warning-soft);
+  --conflict: var(--danger);
+  --conflict-soft: var(--danger-soft);
+  --missing: var(--text-secondary);
+  --missing-soft: var(--border);
+  --glow-accent: var(--accent);
+  --glow-verified: var(--success);
+  --glow-review: var(--warning);
+  --glow-conflict: var(--danger);
 
-  /* Ambient glow — background blobs and subtle state-tinted glass washes. */
-  --glow-accent: 217 107 50;
-  --glow-verified: 47 110 78;
-  --glow-review: 167 90 10;
-  --glow-conflict: 154 46 46;
+  /* The Jobs-hub "documentary" tokens now point at the same canonical
+     palette instead of carrying their own separate values — one visual
+     system instead of two coexisting ones. */
+  --doc-ink: var(--text-primary);
+  --doc-paper: var(--bg);
+  --doc-surface: var(--surface);
+  --doc-teal: var(--accent);
+  --doc-ochre: var(--warning);
+  --doc-moss: var(--success);
+  --doc-brick: var(--danger);
+  --doc-shadow: var(--shadow-raised);
+  --doc-shadow-lift: var(--shadow-overlay);
 
-  /*
-   * Documentary palette — scoped to the Jobs dashboard (JobCard, FilterTabs,
-   * the hub page). An "evidence intelligence" desk reading as an archival
-   * record rather than a SaaS dashboard: warm paper/ink neutrals, a muted
-   * teal in place of a generic saturated accent, ochre/moss/brick standing in
-   * for waiting/verified/conflict instead of stock amber/green/red. Tuned
-   * independently per theme, not inverted — see the dark block below for the
-   * brighter values dark mode needs at the same visual weight.
-   *
-   * doc-ink     #221E19  text
-   * doc-paper   #F2ECDE  page background
-   * doc-surface #FAF7EE  card surface
-   * doc-teal    #3E6B67  primary accent
-   * doc-ochre   #A66A2E  waiting / attention
-   * doc-moss    #55764F  verified / generated
-   * doc-brick   #96473A  conflict / blocked
-   */
-  --doc-ink: 34 30 25;
-  --doc-paper: 242 236 222;
-  --doc-surface: 250 247 238;
-  --doc-teal: 62 107 103;
-  --doc-ochre: 166 106 46;
-  --doc-moss: 85 118 79;
-  --doc-brick: 150 71 58;
-  /* Light mode's own shadow language: soft, low-opacity, no hard border
-     needed — replaces the hairline-border language used elsewhere in the app
-     for this one surface family. */
-  --doc-shadow: 0 1px 2px rgb(34 30 25 / 0.04), 0 6px 20px -6px rgb(34 30 25 / 0.12);
-  --doc-shadow-lift: 0 2px 4px rgb(34 30 25 / 0.05), 0 12px 28px -8px rgb(34 30 25 / 0.16);
+  /* Complete-value aliases for ~24 components still written against the
+     glass tier's variable names directly (`border-[var(--glass-border-soft)]`
+     etc., which need a full colour value, not a bare triplet). All three
+     background tiers are now the same two opaque surfaces. */
+  --glass-bg-1: rgb(var(--surface));
+  --glass-bg-2: rgb(var(--surface));
+  --glass-bg-3: rgb(var(--surface-elevated));
+  --glass-border: rgb(var(--border));
+  --glass-border-soft: rgb(var(--border));
 }
 
 :root.dark {
-  --paper: 9 11 12; /* #090B0C */
-  --panel: 16 19 21; /* #101315 */
-  --surface-soft: 23 26 29; /* #171A1D */
-  --surface-raised: 29 34 37; /* #1D2225 */
-  --hover: 29 34 37;
+  /* Layered dark graphite — a professional night workspace, not an inverted
+     light theme and not pure black. */
+  --bg: 17 19 16; /* #111310 */
+  --surface: 25 27 24; /* #191B18 */
+  --surface-elevated: 32 35 31; /* #20231F */
 
-  --line: 41 46 49; /* #292E31 */
-  --line-strong: 58 64 68;
+  --text-primary: 232 229 220; /* #E8E5DC */
+  --text-secondary: 155 158 150; /* #9B9E96 */
+  --text-muted: 112 116 109; /* #70746D */
 
-  --ink: 244 245 241; /* #F4F5F1 */
-  --muted: 168 173 169; /* #A8ADA9 */
-  --faint: 115 122 118; /* #737A76 */
+  --border: 48 51 46; /* #30332E */
+  --border-strong: 65 69 63; /* #41453F */
 
-  --accent: 226 120 58; /* #E2783A */
-  --accent-soft: 44 30 22;
-  --accent-contrast: 12 14 15;
+  --accent: 111 168 160; /* #6FA8A0 */
+  --accent-hover: 131 183 175; /* #83B7AF */
+  --accent-soft: 36 59 56; /* #243B38 */
+  /* The dark accent is a light teal, so dark text reads better on it than
+     white does — same reasoning as the light theme's white-on-dark-teal. */
+  --accent-contrast: 17 19 16;
 
-  --verified: 106 186 138;
-  --verified-soft: 22 38 30;
-  --review: 224 150 62;
-  --review-soft: 46 34 18;
-  --conflict: 226 106 106;
-  --conflict-soft: 48 24 24;
-  --missing: 130 136 132;
-  --missing-soft: 30 34 36;
+  --danger: 224 107 99; /* #E06B63 */
+  --danger-soft: 59 36 34; /* #3B2422 */
+  --success: 121 169 130; /* #79A982 */
+  --success-soft: 38 54 42; /* #26362A */
+  --warning: 208 154 90; /* #D09A5A */
+  --warning-soft: 58 46 32; /* #3A2E20 */
 
-  --skeleton-base: 30 34 37;
-  --skeleton-sweep: 46 52 56;
+  --skeleton-base: 32 35 31;
+  --skeleton-sweep: 46 50 45;
 
-  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  /* Shadows barely read on a dark ground — elevation here comes from the
+     surface/surface-elevated step instead. */
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.45), 0 8px 20px -10px rgb(0 0 0 / 0.5);
 
-  /* Dark glass: charcoal translucency instead of white, same tier structure. */
-  --glass-bg-1: rgba(29, 34, 37, 0.55);
-  --glass-bg-2: rgba(16, 19, 21, 0.5);
-  --glass-bg-3: rgba(23, 26, 29, 0.75);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-soft: rgba(255, 255, 255, 0.06);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --glass-shadow: 0 4px 16px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.3);
-  --glass-shadow-lg: 0 16px 40px -12px rgb(0 0 0 / 0.65), 0 2px 8px rgb(0 0 0 / 0.4);
+  --paper: var(--bg);
+  --panel: var(--surface);
+  --surface-soft: var(--surface);
+  --surface-raised: var(--surface-elevated);
+  --hover: var(--border);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --ink: var(--text-primary);
+  --muted: var(--text-secondary);
+  --faint: var(--text-muted);
+  --verified: var(--success);
+  --verified-soft: var(--success-soft);
+  --review: var(--warning);
+  --review-soft: var(--warning-soft);
+  --conflict: var(--danger);
+  --conflict-soft: var(--danger-soft);
+  --missing: var(--text-secondary);
+  --missing-soft: var(--border);
+  --glow-accent: var(--accent);
+  --glow-verified: var(--success);
+  --glow-review: var(--warning);
+  --glow-conflict: var(--danger);
 
-  --glow-accent: 226 120 58;
-  --glow-verified: 106 186 138;
-  --glow-review: 224 150 62;
-  --glow-conflict: 226 106 106;
+  --doc-ink: var(--text-primary);
+  --doc-paper: var(--bg);
+  --doc-surface: var(--surface);
+  --doc-teal: var(--accent);
+  --doc-ochre: var(--warning);
+  --doc-moss: var(--success);
+  --doc-brick: var(--danger);
+  --doc-shadow: var(--shadow-raised);
+  --doc-shadow-lift: var(--shadow-overlay);
 
-  /* Documentary palette, dark: brighter values needed to hold the same visual
-     weight against a dark ground — not a straight invert of the light set. */
-  --doc-ink: 237 231 218;
-  --doc-paper: 23 20 15;
-  --doc-surface: 33 29 23;
-  --doc-teal: 107 153 148;
-  --doc-ochre: 201 138 76;
-  --doc-moss: 125 163 116;
-  --doc-brick: 201 113 101;
-  /* Dark mode keeps this family's elevation from a border, same reasoning as
-     the rest of dark mode — shadows barely read on a dark ground. */
-  --doc-shadow: none;
-  --doc-shadow-lift: none;
+  --glass-bg-1: rgb(var(--surface));
+  --glass-bg-2: rgb(var(--surface));
+  --glass-bg-3: rgb(var(--surface-elevated));
+  --glass-border: rgb(var(--border));
+  --glass-border-soft: rgb(var(--border));
 }
 
 @layer base {
@@ -180,27 +188,23 @@
 
   html {
     background-color: rgb(var(--paper));
-    /* The paper grain is the one decorative flourish, and it only belongs on
-       the warm light ground — on near-black it reads as video noise. */
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
     /* Theme flips shouldn't strobe, but the swap must be instant on first
        paint — see the blocking script in layout.tsx. */
     color-scheme: light;
   }
 
   html.dark {
-    background-image: none;
     color-scheme: dark;
   }
 
   body {
     @apply text-ink antialiased;
-    /* Transparent so the fixed AtmosphericBackground layer (behind everything,
-       see components/layout/AtmosphericBackground.tsx) shows through — the
-       glass system has nothing to look translucent against otherwise. */
-    background: transparent;
+    background: rgb(var(--bg));
     font-family: var(--font-sans);
     font-feature-settings: "tnum" 1, "cv05" 1;
+    /* A short crossfade on the theme switch itself — the global
+       reduced-motion rule below already zeroes this under that preference. */
+    transition: background-color 180ms ease-out, color 180ms ease-out;
   }
 
   ::selection {
@@ -253,50 +257,41 @@
   }
 
   /*
-   * Glass system — three surfaces built from the tier tokens above.
-   *
-   * Real translucency + blur + a soft top highlight + an ambient shadow, not
-   * a white card with rounded corners. `backdrop-filter` is what actually
-   * blurs whatever sits behind the panel (the AtmosphericBackground blobs, or
-   * page content scrolled underneath a floating bar) — without it these are
-   * just semi-transparent boxes.
+   * Surface system — three tiers, all *opaque*. These carried real
+   * translucency + backdrop-blur in an earlier pass; kept the class names
+   * (still used by ~15 components) but redefined them as plain bordered
+   * surfaces with a restrained shadow, since a "professional research desk"
+   * reads as calm and precise, not as frosted glass.
    */
   .glass {
-    background-color: var(--glass-bg-1);
-    backdrop-filter: blur(16px) saturate(1.4);
-    -webkit-backdrop-filter: blur(16px) saturate(1.4);
-    border: 1px solid var(--glass-border);
-    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    background-color: rgb(var(--surface));
+    border: 1px solid rgb(var(--border));
+    box-shadow: var(--shadow-raised);
   }
 
-  /* Elevated tier: nav rail, drawers, modals — the things that float above
-     everything else, so they get a deeper blur and a bigger shadow. */
+  /* Elevated tier: nav rail, drawers, modals, the final report — anything
+     that should read as a level above the page's own surface. */
   .glass-panel {
-    background-color: var(--glass-bg-3);
-    backdrop-filter: blur(24px) saturate(1.5);
-    -webkit-backdrop-filter: blur(24px) saturate(1.5);
-    border: 1px solid var(--glass-border);
-    box-shadow: var(--glass-highlight), var(--glass-shadow-lg);
+    background-color: rgb(var(--surface-elevated));
+    border: 1px solid rgb(var(--border));
+    box-shadow: var(--shadow-overlay);
   }
 
-  /* Recessed tier: inputs, progress tracks — carved in rather than floating
-     up, so the highlight sits on the inside bottom edge instead of the top,
-     and there's no ambient shadow (nothing to cast one). */
+  /* Recessed tier: inputs, progress tracks — carved in rather than raised. */
   .glass-input {
-    background-color: var(--glass-bg-2);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 1px solid var(--glass-border-soft);
-    box-shadow: inset 0 1px 3px rgb(22 24 23 / 0.06);
+    background-color: rgb(var(--surface));
+    border: 1px solid rgb(var(--border));
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.04);
   }
 
   .glass-hover {
-    transition: background-color 150ms cubic-bezier(0.2, 0, 0.1, 1),
-      box-shadow 150ms cubic-bezier(0.2, 0, 0.1, 1),
+    transition: box-shadow 150ms cubic-bezier(0.2, 0, 0.1, 1),
+      border-color 150ms cubic-bezier(0.2, 0, 0.1, 1),
       transform 150ms cubic-bezier(0.2, 0, 0.1, 1);
   }
   .glass-hover:hover {
-    box-shadow: var(--glass-highlight), var(--glass-shadow-lg);
+    box-shadow: var(--shadow-overlay);
+    border-color: rgb(var(--border-strong));
   }
 }
 
@@ -309,16 +304,4 @@
     opacity: 1;
     transform: none;
   }
-}
-
-/* Two ambient blobs drifting extremely slowly behind the glass — the depth
-   the glass system needs something to look translucent against. Reduced
-   motion freezes them via the global rule above (animation-duration: 0.01ms). */
-@keyframes drift-a {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(4%, 6%) scale(1.08); }
-}
-@keyframes drift-b {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(-5%, -4%) scale(1.05); }
 }

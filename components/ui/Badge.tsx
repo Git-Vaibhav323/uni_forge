@@ -2,16 +2,16 @@ import { cn } from "@/lib/utils";
 
 type Tone = "verified" | "review" | "conflict" | "missing" | "accent" | "neutral";
 
-// Low-alpha glass fill + a matching-colour border, so status chips read as
-// small glass pills instead of flat colour blocks — same tone→colour mapping
-// as before, only the surface treatment changed.
+// A tinted soft fill + a matching-colour border — semantic, not neon. Same
+// tone→colour mapping app-wide: verified/success = green, review/warning =
+// amber, conflict/danger = red.
 const tones: Record<Tone, string> = {
-  verified: "bg-[rgb(var(--glow-verified)/0.12)] text-verified border-[rgb(var(--glow-verified)/0.3)]",
-  review: "bg-[rgb(var(--glow-review)/0.12)] text-review border-[rgb(var(--glow-review)/0.3)]",
-  conflict: "bg-[rgb(var(--glow-conflict)/0.12)] text-conflict border-[rgb(var(--glow-conflict)/0.3)]",
-  missing: "bg-[rgb(var(--missing)/0.1)] text-muted border-[rgb(var(--missing)/0.25)]",
-  accent: "bg-[rgb(var(--glow-accent)/0.12)] text-accent border-[rgb(var(--glow-accent)/0.3)]",
-  neutral: "bg-[var(--glass-bg-2)] text-ink border-[var(--glass-border-soft)]",
+  verified: "bg-verified-soft text-verified border-verified/30",
+  review: "bg-review-soft text-review border-review/30",
+  conflict: "bg-conflict-soft text-conflict border-conflict/30",
+  missing: "bg-line/60 text-muted border-line-strong/50",
+  accent: "bg-accent-soft text-accent border-accent/30",
+  neutral: "bg-panel text-ink border-line",
 };
 
 export function Badge({
@@ -26,7 +26,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em] backdrop-blur-sm",
+        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em]",
         tones[tone],
         className
       )}

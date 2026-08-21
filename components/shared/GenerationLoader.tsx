@@ -30,15 +30,18 @@ export function GenerationLoader({
     <div
       role="status"
       aria-live="polite"
-      className={cn("glass rounded-xl px-4 py-3.5", className)}
+      className={cn("glass rounded-md px-4 py-3.5", className)}
     >
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded bg-accent-soft text-accent">
+        <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded bg-conflict-soft text-conflict">
           <FileOutput size={14} />
         </span>
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline gap-2 text-[13px] font-medium text-ink">
-            Generating report
+            <span className="inline-flex items-center gap-1 text-conflict">
+              ● Processing
+            </span>
+            <span className="text-ink">— generating report</span>
             <span className="num font-mono text-[11px] font-normal text-faint">
               {formatElapsed(elapsed)}
             </span>
@@ -52,7 +55,7 @@ export function GenerationLoader({
           {/* Indeterminate: a band travelling across the track, with no end
               state, because the duration is genuinely unknown. */}
           <div className="glass-input relative mt-2.5 h-1 overflow-hidden rounded-full">
-            <div className="absolute inset-y-0 w-1/3 animate-indeterminate-bar bg-accent" />
+            <div className="absolute inset-y-0 w-1/3 animate-indeterminate-bar bg-conflict" />
           </div>
         </div>
       </div>

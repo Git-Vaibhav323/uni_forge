@@ -33,7 +33,7 @@ export function GoalSelector({
   onChange: (goal: ProjectGoal) => void;
 }) {
   return (
-    <div className="glass-input divide-y divide-[var(--glass-border-soft)] rounded-xl">
+    <div className="glass-input divide-y divide-[var(--glass-border-soft)] rounded-md">
       {goals.map((goal) => {
         const active = value === goal;
         return (

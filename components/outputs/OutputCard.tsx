@@ -70,7 +70,7 @@ export function OutputCard({ output }: { output: OutputArtifact }) {
   }
 
   return (
-    <div className="glass rounded-xl p-4">
+    <div className="glass rounded-md p-4">
       <div className="flex items-start gap-3">
         <FileOutput size={18} className="mt-0.5 shrink-0 text-faint" />
         <div className="min-w-0 flex-1">
@@ -151,7 +151,7 @@ export function OutputCard({ output }: { output: OutputArtifact }) {
             <p className="text-[12px] text-conflict">{previewError}</p>
           )}
           {previewContent && (
-            <pre className="max-h-[480px] overflow-auto whitespace-pre-wrap glass-input rounded-xl p-4 font-mono text-[12px] leading-relaxed text-ink">
+            <pre className="max-h-[480px] overflow-auto whitespace-pre-wrap glass-input rounded-md p-4 font-mono text-[12px] leading-relaxed text-ink">
               {previewContent}
             </pre>
           )}

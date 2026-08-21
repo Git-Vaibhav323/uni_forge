@@ -169,7 +169,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
   return (
     <div ref={rootRef} className="space-y-4">
       {output && hasCaveats && !blocked && (
-        <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-[rgb(var(--glow-review)/0.3)] bg-[rgb(var(--glow-review)/0.08)] px-4 py-3 backdrop-blur-md">
+        <div className="flex flex-wrap items-start gap-2.5 rounded-md border border-review/30 bg-review-soft px-4 py-3">
           <AlertTriangle size={16} className="mt-0.5 shrink-0 text-review" />
           <div>
             <p className="text-[13px] font-medium text-ink">
@@ -186,7 +186,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
       )}
 
       {blocked && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[rgb(var(--glow-conflict)/0.3)] bg-[rgb(var(--glow-conflict)/0.08)] px-4 py-3 backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-conflict/30 bg-conflict-soft px-4 py-3">
           <div className="flex items-start gap-2.5">
             <ShieldAlert size={16} className="mt-0.5 shrink-0 text-conflict" />
             <div>
@@ -208,11 +208,23 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      {/* Executive summary + actions */}
-      <Card>
+      {/* Executive summary + actions — the final stage of the workflow, so it
+          gets the elevated surface tier rather than the ordinary card tier. */}
+      <Card className="glass-panel">
         <CardHeader className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[13px] font-medium">Executive summary</p>
+            <div className="flex items-center gap-2">
+              <p className="text-[13px] font-medium">Executive summary</p>
+              {print.pending ? (
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.08em] text-conflict">
+                  ● Processing
+                </span>
+              ) : output ? (
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.08em] text-verified">
+                  ● Generated
+                </span>
+              ) : null}
+            </div>
             <p className="mt-0.5 text-[12px] text-muted">
               {output
                 ? `${outputFormatLabel(output.filename)} · ${output.filename}`
@@ -247,7 +259,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
         </CardHeader>
         <CardBody>
           {deliveryOutput && project.goal === "replacement_recommendation" && (
-            <div className="glass mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5">
+            <div className="glass mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2.5">
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-ink">
                   Delivery format ready

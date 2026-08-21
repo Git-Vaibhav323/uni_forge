@@ -11,6 +11,29 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // Canonical semantic tokens — prefer these in new code.
+        bg: token("bg"),
+        "surface-elevated": token("surface-elevated"),
+        primary: token("text-primary"),
+        secondary: token("text-secondary"),
+        border: {
+          DEFAULT: token("border"),
+          strong: token("border-strong"),
+        },
+        success: {
+          DEFAULT: token("success"),
+          soft: token("success-soft"),
+        },
+        warning: {
+          DEFAULT: token("warning"),
+          soft: token("warning-soft"),
+        },
+        danger: {
+          DEFAULT: token("danger"),
+          soft: token("danger-soft"),
+        },
+
+        // Legacy names — unchanged call sites, repointed at the palette above.
         paper: token("paper"),
         panel: token("panel"),
         surface: {
@@ -26,6 +49,7 @@ const config: Config = {
         "line-strong": token("line-strong"),
         accent: {
           DEFAULT: token("accent"),
+          hover: token("accent-hover"),
           soft: token("accent-soft"),
           contrast: token("accent-contrast"),
         },
@@ -86,8 +110,10 @@ const config: Config = {
         panel: "none",
         raised: "var(--shadow-raised)",
         overlay: "var(--shadow-overlay)",
-        glass: "var(--glass-highlight), var(--glass-shadow)",
-        "glass-lg": "var(--glass-highlight), var(--glass-shadow-lg)",
+        // Aliases kept for existing call sites; all four now resolve to the
+        // same two restrained shadow tokens — no separate "glass" elevation.
+        glass: "var(--shadow-raised)",
+        "glass-lg": "var(--shadow-overlay)",
         doc: "var(--doc-shadow)",
         "doc-lift": "var(--doc-shadow-lift)",
       },
@@ -149,16 +175,14 @@ const config: Config = {
           from: { strokeDashoffset: "16" },
           to: { strokeDashoffset: "0" },
         },
-        // The LIVE indicator's glow — a breathing radial halo, not a hard blink.
-        "pulse-glow": {
-          "0%, 100%": { opacity: "0.55", transform: "scale(1)" },
-          "50%": { opacity: "1", transform: "scale(1.25)" },
+        // The LIVE indicator's pulse — a quiet breathing opacity, not a glow.
+        "pulse-soft": {
+          "0%, 100%": { opacity: "1" },
+          "50%": { opacity: "0.45" },
         },
       },
       animation: {
-        "pulse-glow": "pulse-glow 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
-        "drift-a": "drift-a 22s ease-in-out infinite",
-        "drift-b": "drift-b 26s ease-in-out infinite",
+        "pulse-soft": "pulse-soft 2.4s ease-in-out infinite",
         "fade-rise": "fade-rise 220ms cubic-bezier(0.2, 0, 0.1, 1) both",
         "toast-in": "toast-in 180ms cubic-bezier(0.2, 0, 0.1, 1) both",
         "slide-in-right": "slide-in-right 220ms cubic-bezier(0.2, 0, 0.1, 1) both",
