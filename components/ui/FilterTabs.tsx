@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { gsap, prefersReducedMotion } from "@/lib/motion";
 
 export interface FilterTab<T extends string> {
   id: T;
@@ -10,12 +11,15 @@ export interface FilterTab<T extends string> {
 }
 
 /**
- * A tab strip whose underline slides between options instead of jumping.
+ * A glass segmented control whose translucent pill glides between options.
  *
- * The indicator is one absolutely-positioned element moved with `transform`
- * and sized with `scaleX`, measured from the active button. That keeps the
- * motion on the compositor and means the strip works with any number of tabs
- * and any label widths without hard-coded geometry.
+ * The measurement (offsetLeft/offsetWidth of the active button, re-measured
+ * on resize via ResizeObserver) is unchanged from the original — it's already
+ * exactly the "moving translucent highlight" a glass tab strip needs. Only
+ * the indicator's rendering changed: a GSAP tween instead of a CSS
+ * `transition` class, so its easing/duration can be tuned independently of
+ * Tailwind's transition utilities, and a floating glass pill instead of a
+ * flat underline.
  *
  * Measured in `useLayoutEffect` so the indicator is in position on the very
  * first paint — in `useEffect` it visibly slides in from the left on mount.
@@ -32,18 +36,30 @@ export function FilterTabs<T extends string>({
   label: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
   const buttonRefs = useRef(new Map<T, HTMLButtonElement>());
-  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
+  const firstMeasure = useRef(true);
 
   useLayoutEffect(() => {
     function measure() {
       const button = buttonRefs.current.get(value);
       const list = listRef.current;
-      if (!button || !list) return;
-      setIndicator({
-        left: button.offsetLeft,
-        width: button.offsetWidth,
-      });
+      const indicator = indicatorRef.current;
+      if (!button || !list || !indicator) return;
+
+      const geometry = { left: button.offsetLeft, width: button.offsetWidth };
+
+      if (firstMeasure.current || prefersReducedMotion()) {
+        gsap.set(indicator, { x: geometry.left, width: geometry.width });
+        firstMeasure.current = false;
+      } else {
+        gsap.to(indicator, {
+          x: geometry.left,
+          width: geometry.width,
+          duration: 0.32,
+          ease: "power2.out",
+        });
+      }
     }
     measure();
 
@@ -73,8 +89,13 @@ export function FilterTabs<T extends string>({
       ref={listRef}
       role="tablist"
       aria-label={label}
-      className="relative flex flex-wrap gap-1 border-b border-line"
+      className="glass relative flex flex-wrap gap-1 rounded-xl p-1"
     >
+      <span
+        ref={indicatorRef}
+        aria-hidden
+        className="glass absolute inset-y-1 left-0 rounded-lg !border-[rgb(var(--accent)/0.25)] !bg-[rgb(var(--accent)/0.12)] !shadow-[0_0_12px_0_rgb(var(--glow-accent)/0.25)]"
+      />
       {tabs.map((tab, index) => {
         const active = tab.id === value;
         return (
@@ -91,7 +112,7 @@ export function FilterTabs<T extends string>({
             onClick={() => onChange(tab.id)}
             onKeyDown={(e) => onKeyDown(e, index)}
             className={cn(
-              "relative px-3 py-1.5 text-[13px] transition-colors duration-micro",
+              "relative z-10 px-3 py-1.5 text-[13px] transition-colors duration-micro",
               active ? "font-medium text-ink" : "text-muted hover:text-ink"
             )}
           >
@@ -109,15 +130,6 @@ export function FilterTabs<T extends string>({
           </button>
         );
       })}
-
-      <span
-        aria-hidden
-        className="absolute bottom-0 left-0 h-0.5 origin-left bg-accent transition-transform duration-panel ease-forge"
-        style={{
-          width: 1,
-          transform: `translateX(${indicator.left}px) scaleX(${indicator.width})`,
-        }}
-      />
     </div>
   );
 }

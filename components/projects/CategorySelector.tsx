@@ -11,7 +11,7 @@ export function CategorySelector({
   onChange: (categoryId: string) => void;
 }) {
   return (
-    <div className="max-h-72 divide-y divide-line overflow-y-auto border border-line">
+    <div className="glass-input max-h-72 divide-y divide-[var(--glass-border-soft)] overflow-y-auto rounded-xl">
       {WORK_CATEGORIES.map((category) => {
         const active = value === category.id;
         return (
@@ -21,7 +21,9 @@ export function CategorySelector({
             onClick={() => onChange(category.id)}
             className={cn(
               "flex w-full items-start gap-3 px-3 py-2.5 text-left",
-              active ? "bg-ink text-paper" : "bg-panel hover:bg-paper"
+              active
+                ? "bg-[rgb(var(--glow-accent)/0.85)] text-accent-contrast"
+                : "hover:bg-[var(--glass-bg-3)]"
             )}
           >
             <span

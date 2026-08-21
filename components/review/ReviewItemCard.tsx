@@ -83,7 +83,7 @@ export function ReviewItemCard({
     <div
       className={cn(
         "rounded border p-4",
-        item.severity === "critical" ? "border-conflict/30" : "border-line"
+        item.severity === "critical" ? "border-conflict/30" : "border-[var(--glass-border-soft)]"
       )}
     >
       <div className="mb-2.5 flex items-center justify-between">

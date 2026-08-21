@@ -60,7 +60,7 @@ export function UploadDropzone({
       </div>
 
       {files.length > 0 && (
-        <ul className="mt-3 divide-y divide-line border border-line">
+        <ul className="mt-3 divide-y divide-[var(--glass-border-soft)] border border-[var(--glass-border-soft)]">
           {files.map((file, idx) => (
             <li
               key={`${file.name}-${idx}`}

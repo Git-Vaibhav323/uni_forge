@@ -139,7 +139,7 @@ export default function ReviewStepPage({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--glass-border-soft)] pt-4">
         <p className="text-[12px] text-muted">
           {pending.length > 0
             ? "Held fields stay out of the report until each one is decided."

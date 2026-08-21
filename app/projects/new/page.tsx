@@ -87,7 +87,7 @@ export default function NewProjectPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6">
-      <div className="mb-4 border-b border-line pb-3">
+      <div className="mb-4 border-b border-[var(--glass-border-soft)] pb-3">
         <h1 className="text-[17px] font-semibold">Start a new job</h1>
         <p className="mt-1 max-w-lg text-[12px] leading-relaxed text-muted">
           Choose what you need to produce, name the job, and add any files you

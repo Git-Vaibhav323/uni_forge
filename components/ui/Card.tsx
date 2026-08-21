@@ -8,7 +8,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <div className={cn("border border-line bg-panel", className)}>
+    <div className={cn("glass glass-hover rounded-xl", className)}>
       {children}
     </div>
   );
@@ -22,7 +22,12 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("border-b border-line px-4 py-2.5", className)}>
+    <div
+      className={cn(
+        "rounded-t-xl border-b border-[var(--glass-border-soft)] px-4 py-2.5",
+        className
+      )}
+    >
       {children}
     </div>
   );

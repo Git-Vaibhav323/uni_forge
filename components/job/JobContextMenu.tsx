@@ -94,11 +94,11 @@ export function JobContextMenu({
         aria-expanded={open}
         aria-label="Open job context: your inputs, question history, previous steps"
         className={
-          "inline-flex h-8 items-center gap-1.5 border bg-panel px-2.5 text-[13px] " +
+          "glass inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[13px] " +
           "transition-colors duration-micro " +
           (open
-            ? "border-accent/50 bg-accent-soft text-ink"
-            : "border-line text-ink hover:border-line-strong hover:bg-hover")
+            ? "border-[rgb(var(--glow-accent)/0.35)] bg-[rgb(var(--glow-accent)/0.12)] text-ink"
+            : "text-ink hover:bg-[var(--glass-bg-3)]")
         }
       >
         <Menu
@@ -114,7 +114,7 @@ export function JobContextMenu({
       {open && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div
-            className="absolute inset-0 animate-fade-in bg-ink/40"
+            className="absolute inset-0 animate-fade-in bg-ink/30 backdrop-blur-sm"
             onClick={close}
             aria-hidden="true"
           />
@@ -124,9 +124,9 @@ export function JobContextMenu({
             role="dialog"
             aria-modal="true"
             aria-label="Job context"
-            className="relative flex h-full w-full animate-slide-in-right flex-col border-l border-line bg-panel shadow-overlay sm:w-[26rem]"
+            className="glass-panel relative flex h-full w-full animate-slide-in-right flex-col rounded-l-2xl sm:w-[26rem]"
           >
-            <div className="flex items-center justify-between border-b border-line px-4 py-3">
+            <div className="flex items-center justify-between border-b border-[var(--glass-border-soft)] px-4 py-3">
               <div className="min-w-0">
                 <p className="label-caps">Job context</p>
                 <p className="truncate text-[13px] font-medium">
@@ -148,7 +148,7 @@ export function JobContextMenu({
                 {inputs.length === 0 ? (
                   <Blank>Nothing entered on this job yet.</Blank>
                 ) : (
-                  <ul className="divide-y divide-line">
+                  <ul className="divide-y divide-[var(--glass-border-soft)]">
                     {inputs.map((record, i) => (
                       <InputRow key={`${record.label}-${i}`} record={record} />
                     ))}
@@ -163,7 +163,7 @@ export function JobContextMenu({
                     each one was settled.
                   </Blank>
                 ) : (
-                  <ul className="divide-y divide-line">
+                  <ul className="divide-y divide-[var(--glass-border-soft)]">
                     {history.map((q) => (
                       <li key={q.id} className="flex gap-2.5 px-4 py-2.5">
                         {q.status === "answered" ? (
@@ -199,14 +199,14 @@ export function JobContextMenu({
               </Section>
 
               <Section title="Previous steps">
-                <ul className="divide-y divide-line">
+                <ul className="divide-y divide-[var(--glass-border-soft)]">
                   {steps.map((step) => (
                     <li key={step.id}>
                       {step.navigable ? (
                         <Link
                           href={step.href}
                           onClick={close}
-                          className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-paper"
+                          className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-[var(--glass-bg-2)]"
                         >
                           <StepRow step={step} />
                         </Link>
@@ -222,7 +222,7 @@ export function JobContextMenu({
             </div>
 
             {project && (
-              <div className="border-t border-line px-4 py-3">
+              <div className="border-t border-[var(--glass-border-soft)] px-4 py-3">
                 <RemoveJobButton
                   projectId={project.id}
                   projectName={project.name}
@@ -297,8 +297,8 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="border-b border-line last:border-b-0">
-      <h2 className="label-caps sticky top-0 z-10 bg-paper/95 px-4 py-2">
+    <section className="border-b border-[var(--glass-border-soft)] last:border-b-0">
+      <h2 className="label-caps sticky top-0 z-10 bg-[var(--glass-bg-3)] px-4 py-2 backdrop-blur-md">
         {title}
         {typeof count === "number" && ` (${count})`}
       </h2>

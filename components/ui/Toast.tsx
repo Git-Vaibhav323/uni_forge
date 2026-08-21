@@ -119,8 +119,8 @@ function ToastRow({
   return (
     <div
       className={cn(
-        "pointer-events-auto flex items-start gap-2.5 border border-line bg-panel px-3 py-2.5",
-        "shadow-overlay animate-toast-in motion-reduce:animate-none"
+        "glass pointer-events-auto flex items-start gap-2.5 rounded-xl px-3 py-2.5",
+        "shadow-glass-lg animate-toast-in motion-reduce:animate-none"
       )}
     >
       <Icon size={14} className={cn("mt-0.5 shrink-0", className)} />

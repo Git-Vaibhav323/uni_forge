@@ -94,7 +94,7 @@ export default function SetupStepPage({
               description="A datasheet, a nameplate photo, or a half-finished CSV all work. You can also add a web URL on the Evidence step."
             />
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className="divide-y divide-[var(--glass-border-soft)]">
               {project.documents.map((doc) => (
                 <li
                   key={doc.id}

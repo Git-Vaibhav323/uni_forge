@@ -16,7 +16,7 @@ export default function JobsHubLoading() {
         </div>
         <Skeleton className="h-9 w-32" />
       </header>
-      <div className="mb-4 flex gap-4 border-b border-line pb-2">
+      <div className="mb-4 flex gap-4 border-b border-[var(--glass-border-soft)] pb-2">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-4 w-16" />
         ))}

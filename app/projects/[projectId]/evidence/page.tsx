@@ -323,7 +323,7 @@ export default function EvidenceStepPage({
           </CardHeader>
 
           {docCount > 0 && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-line px-4 py-2 text-[11px] text-muted">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-[var(--glass-border-soft)] px-4 py-2 text-[11px] text-muted">
               <span className="inline-flex items-center gap-1">
                 <FileText size={11} /> {fileDocs.length} file
                 {fileDocs.length === 1 ? "" : "s"}

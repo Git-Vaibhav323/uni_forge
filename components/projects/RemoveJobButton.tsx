@@ -1,10 +1,19 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as api from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 
+const CONFIRM_WINDOW_MS = 4500;
+
+/**
+ * Two-step inline confirm instead of a native `window.confirm()` popup — a
+ * browser dialog reads as a bug against a glass UI. First click morphs the
+ * label to "Confirm remove?"; a second click within `CONFIRM_WINDOW_MS`
+ * commits the same `api.deleteProject` call as before. Left alone, it reverts
+ * to idle on its own — nothing sits "armed" indefinitely.
+ */
 export function RemoveJobButton({
   projectId,
   projectName,
@@ -19,16 +28,24 @@ export function RemoveJobButton({
   size?: "sm" | "md";
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<"idle" | "confirming" | "busy">("idle");
+  const revertTimer = useRef<ReturnType<typeof setTimeout>>();
 
-  async function onRemove(event: MouseEvent) {
+  useEffect(() => () => clearTimeout(revertTimer.current), []);
+
+  async function onClick(event: MouseEvent) {
     event.preventDefault();
     event.stopPropagation();
-    const ok = window.confirm(
-      `Remove “${projectName}”? This deletes the job, its questions, and stored PDFs. This cannot be undone.`
-    );
-    if (!ok) return;
-    setBusy(true);
+
+    if (state === "idle") {
+      setState("confirming");
+      revertTimer.current = setTimeout(() => setState("idle"), CONFIRM_WINDOW_MS);
+      return;
+    }
+    if (state !== "confirming") return;
+
+    clearTimeout(revertTimer.current);
+    setState("busy");
     try {
       await api.deleteProject(projectId);
       onRemoved?.();
@@ -36,7 +53,7 @@ export function RemoveJobButton({
         router.push(redirectTo);
       }
     } catch (err) {
-      setBusy(false);
+      setState("idle");
       window.alert(
         err instanceof Error ? err.message : "Could not remove this job."
       );
@@ -48,10 +65,20 @@ export function RemoveJobButton({
       type="button"
       variant="danger"
       size={size}
-      disabled={busy}
-      onClick={onRemove}
+      disabled={state === "busy"}
+      onClick={onClick}
+      aria-label={
+        state === "confirming"
+          ? `Confirm removing “${projectName}”`
+          : `Remove “${projectName}”`
+      }
+      title={
+        state === "confirming"
+          ? "This deletes the job, its questions, and stored PDFs. This cannot be undone."
+          : undefined
+      }
     >
-      {busy ? "Removing…" : "Remove job"}
+      {state === "busy" ? "Removing…" : state === "confirming" ? "Confirm remove?" : "Remove job"}
     </Button>
   );
 }

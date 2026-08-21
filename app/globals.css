@@ -59,6 +59,55 @@
 
   --shadow-raised: 0 1px 2px rgb(22 24 23 / 0.05);
   --shadow-overlay: 0 1px 2px rgb(22 24 23 / 0.06), 0 8px 24px -8px rgb(22 24 23 / 0.18);
+
+  /* Glass system — three translucency tiers over the atmospheric background.
+     Values are plain rgba() (not the rgb(var(--x)/<alpha>) token pattern used
+     elsewhere) because glass needs its own opacity baked in per tier, not a
+     caller-supplied one. */
+  --glass-bg-1: rgba(255, 255, 255, 0.55); /* primary: cards */
+  --glass-bg-2: rgba(255, 255, 255, 0.4); /* secondary: recessed inputs */
+  --glass-bg-3: rgba(255, 255, 255, 0.7); /* elevated: nav, drawers, modals */
+  --glass-border: rgba(255, 255, 255, 0.5);
+  --glass-border-soft: rgba(22, 24, 23, 0.06);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --glass-shadow: 0 4px 16px -4px rgb(22 24 23 / 0.1), 0 1px 2px rgb(22 24 23 / 0.04);
+  --glass-shadow-lg: 0 16px 40px -12px rgb(22 24 23 / 0.18), 0 2px 8px rgb(22 24 23 / 0.06);
+
+  /* Ambient glow — background blobs and subtle state-tinted glass washes. */
+  --glow-accent: 217 107 50;
+  --glow-verified: 47 110 78;
+  --glow-review: 167 90 10;
+  --glow-conflict: 154 46 46;
+
+  /*
+   * Documentary palette — scoped to the Jobs dashboard (JobCard, FilterTabs,
+   * the hub page). An "evidence intelligence" desk reading as an archival
+   * record rather than a SaaS dashboard: warm paper/ink neutrals, a muted
+   * teal in place of a generic saturated accent, ochre/moss/brick standing in
+   * for waiting/verified/conflict instead of stock amber/green/red. Tuned
+   * independently per theme, not inverted — see the dark block below for the
+   * brighter values dark mode needs at the same visual weight.
+   *
+   * doc-ink     #221E19  text
+   * doc-paper   #F2ECDE  page background
+   * doc-surface #FAF7EE  card surface
+   * doc-teal    #3E6B67  primary accent
+   * doc-ochre   #A66A2E  waiting / attention
+   * doc-moss    #55764F  verified / generated
+   * doc-brick   #96473A  conflict / blocked
+   */
+  --doc-ink: 34 30 25;
+  --doc-paper: 242 236 222;
+  --doc-surface: 250 247 238;
+  --doc-teal: 62 107 103;
+  --doc-ochre: 166 106 46;
+  --doc-moss: 85 118 79;
+  --doc-brick: 150 71 58;
+  /* Light mode's own shadow language: soft, low-opacity, no hard border
+     needed — replaces the hairline-border language used elsewhere in the app
+     for this one surface family. */
+  --doc-shadow: 0 1px 2px rgb(34 30 25 / 0.04), 0 6px 20px -6px rgb(34 30 25 / 0.12);
+  --doc-shadow-lift: 0 2px 4px rgb(34 30 25 / 0.05), 0 12px 28px -8px rgb(34 30 25 / 0.16);
 }
 
 :root.dark {
@@ -93,6 +142,35 @@
 
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+
+  /* Dark glass: charcoal translucency instead of white, same tier structure. */
+  --glass-bg-1: rgba(29, 34, 37, 0.55);
+  --glass-bg-2: rgba(16, 19, 21, 0.5);
+  --glass-bg-3: rgba(23, 26, 29, 0.75);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-border-soft: rgba(255, 255, 255, 0.06);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --glass-shadow: 0 4px 16px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.3);
+  --glass-shadow-lg: 0 16px 40px -12px rgb(0 0 0 / 0.65), 0 2px 8px rgb(0 0 0 / 0.4);
+
+  --glow-accent: 226 120 58;
+  --glow-verified: 106 186 138;
+  --glow-review: 224 150 62;
+  --glow-conflict: 226 106 106;
+
+  /* Documentary palette, dark: brighter values needed to hold the same visual
+     weight against a dark ground — not a straight invert of the light set. */
+  --doc-ink: 237 231 218;
+  --doc-paper: 23 20 15;
+  --doc-surface: 33 29 23;
+  --doc-teal: 107 153 148;
+  --doc-ochre: 201 138 76;
+  --doc-moss: 125 163 116;
+  --doc-brick: 201 113 101;
+  /* Dark mode keeps this family's elevation from a border, same reasoning as
+     the rest of dark mode — shadows barely read on a dark ground. */
+  --doc-shadow: none;
+  --doc-shadow-lift: none;
 }
 
 @layer base {
@@ -117,6 +195,9 @@
 
   body {
     @apply text-ink antialiased;
+    /* Transparent so the fixed AtmosphericBackground layer (behind everything,
+       see components/layout/AtmosphericBackground.tsx) shows through — the
+       glass system has nothing to look translucent against otherwise. */
     background: transparent;
     font-family: var(--font-sans);
     font-feature-settings: "tnum" 1, "cv05" 1;
@@ -170,6 +251,53 @@
     animation: fade-rise 260ms cubic-bezier(0.2, 0, 0.1, 1) both;
     animation-delay: var(--stagger-delay, 0ms);
   }
+
+  /*
+   * Glass system — three surfaces built from the tier tokens above.
+   *
+   * Real translucency + blur + a soft top highlight + an ambient shadow, not
+   * a white card with rounded corners. `backdrop-filter` is what actually
+   * blurs whatever sits behind the panel (the AtmosphericBackground blobs, or
+   * page content scrolled underneath a floating bar) — without it these are
+   * just semi-transparent boxes.
+   */
+  .glass {
+    background-color: var(--glass-bg-1);
+    backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+  }
+
+  /* Elevated tier: nav rail, drawers, modals — the things that float above
+     everything else, so they get a deeper blur and a bigger shadow. */
+  .glass-panel {
+    background-color: var(--glass-bg-3);
+    backdrop-filter: blur(24px) saturate(1.5);
+    -webkit-backdrop-filter: blur(24px) saturate(1.5);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-highlight), var(--glass-shadow-lg);
+  }
+
+  /* Recessed tier: inputs, progress tracks — carved in rather than floating
+     up, so the highlight sits on the inside bottom edge instead of the top,
+     and there's no ambient shadow (nothing to cast one). */
+  .glass-input {
+    background-color: var(--glass-bg-2);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--glass-border-soft);
+    box-shadow: inset 0 1px 3px rgb(22 24 23 / 0.06);
+  }
+
+  .glass-hover {
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0.1, 1),
+      box-shadow 150ms cubic-bezier(0.2, 0, 0.1, 1),
+      transform 150ms cubic-bezier(0.2, 0, 0.1, 1);
+  }
+  .glass-hover:hover {
+    box-shadow: var(--glass-highlight), var(--glass-shadow-lg);
+  }
 }
 
 @keyframes fade-rise {
@@ -181,4 +309,16 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* Two ambient blobs drifting extremely slowly behind the glass — the depth
+   the glass system needs something to look translucent against. Reduced
+   motion freezes them via the global rule above (animation-duration: 0.01ms). */
+@keyframes drift-a {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(4%, 6%) scale(1.08); }
+}
+@keyframes drift-b {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-5%, -4%) scale(1.05); }
 }

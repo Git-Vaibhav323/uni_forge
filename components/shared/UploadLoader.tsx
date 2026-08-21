@@ -27,7 +27,7 @@ export function UploadLoader({ files }: { files: UploadProgress[] }) {
     <ul
       role="status"
       aria-live="polite"
-      className="divide-y divide-line border border-line"
+      className="divide-y divide-[var(--glass-border-soft)] border border-[var(--glass-border-soft)]"
     >
       {files.map((file) => (
         <li key={file.name} className="px-3 py-2.5">

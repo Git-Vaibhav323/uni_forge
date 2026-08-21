@@ -7,15 +7,14 @@ import { apiMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /**
- * The application header.
+ * The application header — a floating glass bar rather than an edge-to-edge
+ * strip, matching the Sidebar's elevated treatment so the two read as one
+ * floating shell around the content.
  *
  * It carries location, not decoration: where you are, how to get back, and
  * which store the desk is talking to. Inside a job the workspace header takes
  * over identity and actions, so this bar deliberately stays thin there rather
  * than competing with it.
- *
- * `sticky` rather than `fixed` — no layout offset to maintain, and the stage
- * below scrolls under it naturally.
  */
 export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
   const pathname = usePathname() ?? "";
@@ -29,18 +28,20 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
     ? "Connection"
     : "Jobs";
 
+  const live = apiMode !== "mock";
+
   return (
     <header
       className={cn(
-        "sticky top-0 z-40 flex h-11 shrink-0 items-center gap-2 border-b border-line",
-        "bg-panel/90 px-3 backdrop-blur-sm sm:px-5"
+        "glass-panel sticky top-3 z-40 mx-3 flex h-11 shrink-0 items-center gap-2 rounded-2xl",
+        "px-3 sm:px-5"
       )}
     >
       <button
         type="button"
         onClick={onOpenNav}
         aria-label="Open navigation"
-        className="-ml-1 rounded p-1.5 text-muted transition-colors duration-micro hover:bg-hover hover:text-ink lg:hidden"
+        className="-ml-1 rounded-lg p-1.5 text-muted transition-colors duration-micro hover:bg-[var(--glass-bg-2)] hover:text-ink lg:hidden"
       >
         <Menu size={16} />
       </button>
@@ -74,21 +75,36 @@ export function TopBar({ onOpenNav }: { onOpenNav: () => void }) {
 
       <div className="ml-auto flex items-center gap-3">
         <span
-          className="hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-faint sm:inline-flex"
+          className={cn(
+            "hidden items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] sm:inline-flex",
+            live
+              ? "border-[rgb(var(--glow-verified)/0.3)] bg-[rgb(var(--glow-verified)/0.1)] text-verified"
+              : "border-[rgb(var(--glow-review)/0.3)] bg-[rgb(var(--glow-review)/0.1)] text-review"
+          )}
           title={
-            apiMode === "mock"
-              ? "No backend connected — reading the local mock drawer"
-              : "Connected to the workspace API"
+            live
+              ? "Connected to the workspace API"
+              : "No backend connected — reading the local mock drawer"
           }
         >
-          <span
-            aria-hidden
-            className={cn(
-              "h-1.5 w-1.5 rounded-full",
-              apiMode === "mock" ? "bg-review" : "bg-verified"
-            )}
-          />
-          {apiMode === "mock" ? "Mock" : "Live"}
+          {/* A real glow, not a flat dot: a blurred halo pulses behind a
+              steady core, so it reads as a live system indicator rather than
+              a decoration. Freezes under prefers-reduced-motion globally. */}
+          <span aria-hidden className="relative flex h-1.5 w-1.5">
+            <span
+              className={cn(
+                "absolute inline-flex h-full w-full animate-pulse-glow rounded-full blur-[2px]",
+                live ? "bg-verified" : "bg-review"
+              )}
+            />
+            <span
+              className={cn(
+                "relative inline-flex h-1.5 w-1.5 rounded-full",
+                live ? "bg-verified" : "bg-review"
+              )}
+            />
+          </span>
+          {live ? "Live" : "Mock"}
         </span>
       </div>
     </header>

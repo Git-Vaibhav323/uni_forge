@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FolderOpen, Plus } from "lucide-react";
 import * as api from "@/lib/api";
 import { ApiError } from "@/lib/api";
@@ -12,6 +12,7 @@ import { ErrorState } from "@/components/shared/ErrorState";
 import { SkeletonJobCard } from "@/components/ui/Skeleton";
 import { FilterTabs } from "@/components/ui/FilterTabs";
 import { JobCard } from "@/components/jobs/JobCard";
+import { gsap, prefersReducedMotion } from "@/lib/motion";
 
 type Filter = "all" | "open" | "generated" | "blocked";
 
@@ -41,6 +42,20 @@ export default function JobsHubPage() {
   const [error, setError] = useState<unknown>();
   const [filter, setFilter] = useState<Filter>("all");
   const [tick, setTick] = useState(0);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  // A short crossfade of the result set when the filter changes — the tabs'
+  // own sliding pill already animates; this is the higher-value motion the
+  // brief actually asks for (the content changing, not just the indicator).
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el || prefersReducedMotion()) return;
+    gsap.fromTo(
+      el,
+      { opacity: 0, y: 6 },
+      { opacity: 1, y: 0, duration: 0.28, ease: "power2.out" }
+    );
+  }, [filter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,11 +102,20 @@ export default function JobsHubPage() {
   }, [projects, filter]);
 
   return (
-    <div className="px-4 py-6 sm:px-6">
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-4">
+    // Documentary palette, scoped to this page only: reassigning --accent /
+    // --glow-accent to the doc-teal tokens retints the shared Button/FilterTabs
+    // primitives for this screen without touching their global default (the
+    // rest of the app keeps the orange accent) or the components themselves.
+    <div
+      className="min-h-full bg-doc-paper px-4 py-6 sm:px-6"
+      style={{ "--accent": "var(--doc-teal)", "--glow-accent": "var(--doc-teal)" } as React.CSSProperties}
+    >
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[17px] font-semibold">Jobs on this desk</h1>
-          <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-muted">
+          <h1 className="text-[22px] font-semibold tracking-[-0.015em] text-doc-ink">
+            Jobs on this desk
+          </h1>
+          <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-doc-ink/60">
             {projects
               ? `${counts.open} still open. Question progress shows how much setup is done — citation coverage appears once evidence is on the record.`
               : error
@@ -138,7 +162,7 @@ export default function JobsHubPage() {
       )}
 
       {projects && projects.length === 0 && (
-        <div className="border border-line bg-panel">
+        <div>
           <EmptyState
             icon={FolderOpen}
             title="Drawer is empty"
@@ -153,7 +177,7 @@ export default function JobsHubPage() {
       )}
 
       {projects && projects.length > 0 && visible.length === 0 && (
-        <div className="border border-line bg-panel">
+        <div>
           <EmptyState
             icon={FolderOpen}
             title="Nothing in this filter"
@@ -168,7 +192,7 @@ export default function JobsHubPage() {
       )}
 
       {visible.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div ref={gridRef} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((project, index) => (
             <JobCard
               key={project.id}

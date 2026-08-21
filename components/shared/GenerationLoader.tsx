@@ -30,10 +30,7 @@ export function GenerationLoader({
     <div
       role="status"
       aria-live="polite"
-      className={cn(
-        "border border-line bg-surface-soft/70 px-4 py-3.5",
-        className
-      )}
+      className={cn("glass rounded-xl px-4 py-3.5", className)}
     >
       <div className="flex items-start gap-3">
         <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded bg-accent-soft text-accent">
@@ -54,7 +51,7 @@ export function GenerationLoader({
 
           {/* Indeterminate: a band travelling across the track, with no end
               state, because the duration is genuinely unknown. */}
-          <div className="relative mt-2.5 h-1 overflow-hidden bg-line">
+          <div className="glass-input relative mt-2.5 h-1 overflow-hidden rounded-full">
             <div className="absolute inset-y-0 w-1/3 animate-indeterminate-bar bg-accent" />
           </div>
         </div>

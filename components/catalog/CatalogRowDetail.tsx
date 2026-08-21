@@ -79,8 +79,8 @@ export function CatalogRowDetail({ line }: { line: CatalogLine }) {
   const withheldCount = Object.keys(line.withheld).length;
 
   return (
-    <div className="border border-line bg-panel">
-      <header className="border-b border-line px-3 py-2.5">
+    <div className="glass rounded-xl">
+      <header className="border-b border-[var(--glass-border-soft)] px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[13px]">{line.mfgPartNum}</span>
           <Badge
@@ -104,7 +104,7 @@ export function CatalogRowDetail({ line }: { line: CatalogLine }) {
       </header>
 
       {line.notes.length > 0 && (
-        <div className="border-b border-line bg-review-soft/40 px-3 py-2">
+        <div className="border-b border-[var(--glass-border-soft)] bg-review-soft/40 px-3 py-2">
           <p className="label-caps text-faint">What the pipeline noticed</p>
           <ul className="mt-1 space-y-0.5">
             {line.notes.map((note) => (
@@ -116,7 +116,7 @@ export function CatalogRowDetail({ line }: { line: CatalogLine }) {
         </div>
       )}
 
-      <div className="flex items-center justify-between border-b border-line px-3 py-2">
+      <div className="flex items-center justify-between border-b border-[var(--glass-border-soft)] px-3 py-2">
         <span className="label-caps text-faint">Delivery columns</span>
         <button
           type="button"
@@ -134,7 +134,7 @@ export function CatalogRowDetail({ line }: { line: CatalogLine }) {
           );
           if (!visible.length) return null;
           return (
-            <section key={group.title} className="border-b border-line last:border-b-0">
+            <section key={group.title} className="border-b border-[var(--glass-border-soft)] last:border-b-0">
               <h3 className="label-caps bg-line/20 px-3 py-1 text-faint">{group.title}</h3>
               <dl>
                 {visible.map((column) => (
@@ -173,7 +173,7 @@ function ColumnRow({
   return (
     <div
       className={cn(
-        "grid grid-cols-[11rem_1fr] gap-3 border-b border-line/60 px-3 py-1.5 last:border-b-0",
+        "grid grid-cols-[11rem_1fr] gap-3 border-b border-[var(--glass-border-soft)]/60 px-3 py-1.5 last:border-b-0",
         withheld && "bg-missing-soft/30"
       )}
     >

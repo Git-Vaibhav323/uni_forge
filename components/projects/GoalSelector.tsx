@@ -33,7 +33,7 @@ export function GoalSelector({
   onChange: (goal: ProjectGoal) => void;
 }) {
   return (
-    <div className="divide-y divide-line border border-line">
+    <div className="glass-input divide-y divide-[var(--glass-border-soft)] rounded-xl">
       {goals.map((goal) => {
         const active = value === goal;
         return (
@@ -43,7 +43,9 @@ export function GoalSelector({
             onClick={() => onChange(goal)}
             className={cn(
               "flex w-full items-start gap-3 px-3 py-2.5 text-left",
-              active ? "bg-ink text-paper" : "bg-panel hover:bg-paper"
+              active
+                ? "bg-[rgb(var(--glow-accent)/0.85)] text-accent-contrast"
+                : "hover:bg-[var(--glass-bg-3)]"
             )}
           >
             <span

@@ -17,7 +17,7 @@ export function AttributeTable({
   return (
     <table className="w-full border-collapse text-[13px]">
       <thead>
-        <tr className="border-b border-line text-left">
+        <tr className="border-b border-[var(--glass-border-soft)] text-left">
           <th className="label-caps px-3 py-2 font-normal">Attribute</th>
           <th className="label-caps px-3 py-2 font-normal">Value</th>
           <th className="label-caps px-3 py-2 font-normal">Confidence</th>
@@ -30,7 +30,7 @@ export function AttributeTable({
             key={attr.id}
             onClick={() => onSelect(attr.id)}
             className={cn(
-              "cursor-pointer border-b border-line last:border-0",
+              "cursor-pointer border-b border-[var(--glass-border-soft)] last:border-0",
               selectedId === attr.id ? "bg-accent-soft" : "hover:bg-line/20"
             )}
           >

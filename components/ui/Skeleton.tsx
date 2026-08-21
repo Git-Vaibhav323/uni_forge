@@ -54,7 +54,7 @@ export function SkeletonText({
 /** Matches `JobCard`'s footprint so the hub grid does not reflow. */
 export function SkeletonJobCard() {
   return (
-    <div className="flex flex-col border border-line bg-panel p-4">
+    <div className="glass flex flex-col rounded-xl p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1.5">
           <Skeleton className="h-4 w-2/3" />
@@ -70,7 +70,7 @@ export function SkeletonJobCard() {
         <Skeleton className="h-3 w-10" />
         <Skeleton className="ml-auto h-3 w-14" />
       </div>
-      <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
+      <div className="mt-3 flex items-center justify-between border-t border-[var(--glass-border-soft)] pt-3">
         <Skeleton className="h-3 w-28" />
         <Skeleton className="h-3 w-12" />
       </div>
@@ -87,8 +87,8 @@ export function SkeletonCard({
   className?: string;
 }) {
   return (
-    <div className={cn("border border-line bg-panel", className)}>
-      <div className="border-b border-line px-4 py-2.5">
+    <div className={cn("glass rounded-xl", className)}>
+      <div className="border-b border-[var(--glass-border-soft)] px-4 py-2.5">
         <Skeleton className="h-3.5 w-40" />
       </div>
       <div className="px-4 py-3">
@@ -101,8 +101,8 @@ export function SkeletonCard({
 /** Reserves a chart's box so the dashboard grid holds its shape. */
 export function SkeletonChart({ height = 200 }: { height?: number }) {
   return (
-    <div className="border border-line bg-panel">
-      <div className="border-b border-line px-4 py-2.5">
+    <div className="glass rounded-xl">
+      <div className="border-b border-[var(--glass-border-soft)] px-4 py-2.5">
         <Skeleton className="h-3.5 w-32" />
       </div>
       <div className="px-4 py-3">
@@ -120,7 +120,7 @@ export function SkeletonTableRows({
   cols?: number;
 }) {
   return (
-    <div className="divide-y divide-line">
+    <div className="divide-y divide-[var(--glass-border-soft)]">
       {Array.from({ length: rows }).map((_, r) => (
         <div key={r} className="flex items-center gap-4 px-4 py-2.5">
           {Array.from({ length: cols }).map((_, c) => (

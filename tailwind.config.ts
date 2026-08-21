@@ -49,6 +49,23 @@ const config: Config = {
           DEFAULT: token("skeleton-base"),
           sweep: token("skeleton-sweep"),
         },
+        glow: {
+          accent: token("glow-accent"),
+          verified: token("glow-verified"),
+          review: token("glow-review"),
+          conflict: token("glow-conflict"),
+        },
+        // Documentary palette — Jobs dashboard only. See the comment block at
+        // the top of the :root token definitions in globals.css for the plan.
+        doc: {
+          ink: token("doc-ink"),
+          paper: token("doc-paper"),
+          surface: token("doc-surface"),
+          teal: token("doc-teal"),
+          ochre: token("doc-ochre"),
+          moss: token("doc-moss"),
+          brick: token("doc-brick"),
+        },
       },
       fontFamily: {
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],
@@ -60,11 +77,19 @@ const config: Config = {
         DEFAULT: "3px",
         md: "4px",
         lg: "6px",
+        // Glass-bearing surfaces (cards, panels, buttons, inputs) read as flat
+        // glass at the old sharp radii — these are reserved for those.
+        xl: "12px",
+        "2xl": "16px",
       },
       boxShadow: {
         panel: "none",
         raised: "var(--shadow-raised)",
         overlay: "var(--shadow-overlay)",
+        glass: "var(--glass-highlight), var(--glass-shadow)",
+        "glass-lg": "var(--glass-highlight), var(--glass-shadow-lg)",
+        doc: "var(--doc-shadow)",
+        "doc-lift": "var(--doc-shadow-lift)",
       },
       transitionDuration: {
         // 150ms micro-interaction, 220ms panel. Slower reads as lag.
@@ -124,8 +149,16 @@ const config: Config = {
           from: { strokeDashoffset: "16" },
           to: { strokeDashoffset: "0" },
         },
+        // The LIVE indicator's glow — a breathing radial halo, not a hard blink.
+        "pulse-glow": {
+          "0%, 100%": { opacity: "0.55", transform: "scale(1)" },
+          "50%": { opacity: "1", transform: "scale(1.25)" },
+        },
       },
       animation: {
+        "pulse-glow": "pulse-glow 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
+        "drift-a": "drift-a 22s ease-in-out infinite",
+        "drift-b": "drift-b 26s ease-in-out infinite",
         "fade-rise": "fade-rise 220ms cubic-bezier(0.2, 0, 0.1, 1) both",
         "toast-in": "toast-in 180ms cubic-bezier(0.2, 0, 0.1, 1) both",
         "slide-in-right": "slide-in-right 220ms cubic-bezier(0.2, 0, 0.1, 1) both",

@@ -11,8 +11,8 @@ export function CatalogSummaryBar({ summary }: { summary: CatalogSummary }) {
     summary.total ? Math.round((100 * part) / summary.total) : 0;
 
   return (
-    <div className="border border-line bg-panel">
-      <div className="grid grid-cols-2 divide-line sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
+    <div className="glass rounded-xl">
+      <div className="grid grid-cols-2 divide-[var(--glass-border-soft)] sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
         <Stat label="Rows" value={summary.total.toLocaleString()} />
         <Stat
           label="Classified"
@@ -39,7 +39,7 @@ export function CatalogSummaryBar({ summary }: { summary: CatalogSummary }) {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--glass-border-soft)] px-3 py-2">
         <span className="label-caps text-faint">Row status</span>
         <Badge tone="verified">{summary.enriched.toLocaleString()} enriched</Badge>
         <Badge tone="accent">{summary.partial.toLocaleString()} partial</Badge>
@@ -72,7 +72,7 @@ function Stat({
   const toneClass =
     tone === "verified" ? "text-verified" : tone === "review" ? "text-review" : "text-ink";
   return (
-    <div className="border-b border-line px-3 py-2.5 lg:border-b-0">
+    <div className="border-b border-[var(--glass-border-soft)] px-3 py-2.5 lg:border-b-0">
       <p className="label-caps text-faint">{label}</p>
       <p className={`num font-mono text-lg leading-tight ${toneClass}`}>{value}</p>
       {detail && <p className="mt-0.5 font-mono text-[11px] text-faint">{detail}</p>}

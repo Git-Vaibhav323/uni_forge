@@ -42,7 +42,7 @@ export function RunningOperation({
       role="status"
       aria-live="polite"
       className={cn(
-        "flex flex-wrap items-start gap-3 border border-line bg-surface-soft/60 px-4 py-3",
+        "glass flex flex-wrap items-start gap-3 rounded-xl px-4 py-3",
         className
       )}
     >

@@ -36,7 +36,7 @@ export function JobHeader({
   const cited = hasAttributeRecord ? citationPercent(attributes) : null;
 
   return (
-    <header className="border-b border-line bg-panel px-4 py-3 sm:px-6">
+    <header className="glass-panel rounded-b-2xl px-4 py-3 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <Link

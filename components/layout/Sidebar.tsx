@@ -26,18 +26,15 @@ const WORKSPACE: NavItem[] = [
 ];
 
 /**
- * Primary navigation.
+ * Primary navigation — a floating glass rail rather than a flush, edge-to-edge
+ * aside. The elevated `.glass-panel` tier (deepest blur, biggest shadow) is
+ * reserved for this and other overlays because it's the most "above
+ * everything" surface in the app.
  *
- * The active item is marked by an accent rail on the left edge rather than a
- * filled block — it reads as a position indicator instead of a selected
- * button, which is the right metaphor when there are only two destinations.
- * The rail scales in from the centre on activation, which is a transform, so
- * it costs nothing.
- *
- * Collapsing animates `width` on the aside, which is not GPU-friendly, but it
- * happens once per user click on a container with no scrolling content — the
- * alternative (transform + margin compensation) reflows the main column
- * anyway. Labels fade rather than reflow so text never squashes mid-animation.
+ * The active item is marked by an accent rail plus a translucent orange-glass
+ * fill behind it, replacing the old flat `bg-accent-soft` rectangle — same
+ * "position indicator, not a button" metaphor, now built from the glass
+ * system. Collapsing/animation behaviour is unchanged from before.
  */
 export function Sidebar({
   collapsed = false,
@@ -56,15 +53,15 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "flex h-full shrink-0 flex-col border-r border-line bg-panel",
+        "glass-panel flex h-[calc(100vh-1.5rem)] shrink-0 flex-col rounded-2xl",
         "transition-[width] duration-panel ease-forge",
-        collapsed ? "w-[3.75rem]" : "w-[14rem]",
-        inDrawer && "w-[15rem]"
+        collapsed ? "w-[3.75rem]" : "w-[14.5rem]",
+        inDrawer ? "h-full w-[15rem] rounded-none" : "m-3"
       )}
     >
       <div
         className={cn(
-          "flex items-start justify-between gap-2 border-b border-line px-3 py-4",
+          "flex items-start justify-between gap-2 border-b border-[var(--glass-border-soft)] px-3 py-4",
           collapsed && "px-2"
         )}
       >
@@ -97,8 +94,8 @@ export function Sidebar({
             onClick={onToggleCollapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className={cn(
-              "shrink-0 rounded p-1 text-faint transition-colors duration-micro",
-              "hover:bg-hover hover:text-ink",
+              "shrink-0 rounded-lg p-1 text-faint transition-colors duration-micro",
+              "hover:bg-[var(--glass-bg-2)] hover:text-ink",
               collapsed && "mx-auto"
             )}
           >
@@ -135,7 +132,7 @@ export function Sidebar({
         </ul>
       </nav>
 
-      <div className="border-t border-line px-2 py-2.5">
+      <div className="border-t border-[var(--glass-border-soft)] px-2 py-2.5">
         <NavLink
           item={{ href: "/settings", label: "Connection", icon: Plug }}
           active={pathname.startsWith("/settings")}
@@ -180,12 +177,12 @@ function NavLink({
       // for screen readers either way.
       title={collapsed ? item.label : undefined}
       className={cn(
-        "group relative flex items-center gap-2.5 rounded px-2 py-1.5 text-[13px]",
+        "group relative flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px]",
         "transition-colors duration-micro",
         collapsed && "justify-center px-0",
         active
-          ? "bg-accent-soft font-medium text-ink"
-          : "text-muted hover:bg-hover hover:text-ink"
+          ? "border border-[rgb(var(--glow-accent)/0.25)] bg-[rgb(var(--glow-accent)/0.12)] font-medium text-ink"
+          : "border border-transparent text-muted hover:bg-[var(--glass-bg-2)] hover:text-ink"
       )}
     >
       {/* The accent rail. Scales from the centre so activation reads as the
@@ -218,7 +215,7 @@ function ForgeMark() {
   return (
     <span
       aria-hidden
-      className="grid h-6 w-6 shrink-0 place-items-center rounded bg-ink text-paper"
+      className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-ink text-paper shadow-[0_0_10px_0_rgb(var(--glow-accent)/0.35)]"
     >
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
         <path

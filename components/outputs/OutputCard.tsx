@@ -70,7 +70,7 @@ export function OutputCard({ output }: { output: OutputArtifact }) {
   }
 
   return (
-    <div className="rounded border border-line p-4">
+    <div className="glass rounded-xl p-4">
       <div className="flex items-start gap-3">
         <FileOutput size={18} className="mt-0.5 shrink-0 text-faint" />
         <div className="min-w-0 flex-1">
@@ -116,7 +116,7 @@ export function OutputCard({ output }: { output: OutputArtifact }) {
               className={cn(
                 "inline-flex items-center justify-center gap-1.5 font-medium",
                 "h-7 px-2.5 text-[13px]",
-                "border border-line bg-panel text-ink hover:border-line-strong"
+                "glass-hover glass rounded-lg text-ink hover:bg-[var(--glass-bg-3)]"
               )}
             >
               {previewOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -132,7 +132,7 @@ export function OutputCard({ output }: { output: OutputArtifact }) {
               className={cn(
                 "inline-flex items-center justify-center gap-1.5 font-medium",
                 "h-7 px-2.5 text-[13px]",
-                "border border-line bg-panel text-ink hover:border-line-strong",
+                "glass-hover glass rounded-lg text-ink hover:bg-[var(--glass-bg-3)]",
                 "disabled:cursor-not-allowed disabled:opacity-60"
               )}
             >
@@ -143,7 +143,7 @@ export function OutputCard({ output }: { output: OutputArtifact }) {
       </div>
 
       {previewOpen && (
-        <div className="mt-4 border-t border-line pt-4">
+        <div className="mt-4 border-t border-[var(--glass-border-soft)] pt-4">
           {previewLoading && (
             <p className="font-mono text-[11px] text-faint">Loading report…</p>
           )}
@@ -151,7 +151,7 @@ export function OutputCard({ output }: { output: OutputArtifact }) {
             <p className="text-[12px] text-conflict">{previewError}</p>
           )}
           {previewContent && (
-            <pre className="max-h-[480px] overflow-auto whitespace-pre-wrap rounded border border-line bg-canvas p-4 font-mono text-[12px] leading-relaxed text-ink">
+            <pre className="max-h-[480px] overflow-auto whitespace-pre-wrap glass-input rounded-xl p-4 font-mono text-[12px] leading-relaxed text-ink">
               {previewContent}
             </pre>
           )}

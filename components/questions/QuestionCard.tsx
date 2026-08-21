@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
 import type { Question } from "@/lib/types";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { cn } from "@/lib/utils";
+import { gsap, prefersReducedMotion } from "@/lib/motion";
 
 const priorityTone: Record<Question["priority"], string> = {
   critical: "text-conflict",
@@ -25,16 +26,28 @@ export function QuestionCard({
 }) {
   const [selected, setSelected] = useState<string>("");
   const [text, setText] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSelected("");
     setText("");
+
+    // A short crossfade + rise each time the question changes, so moving
+    // through the queue reads as progression rather than an instant swap.
+    const el = rootRef.current;
+    if (!el) return;
+    if (prefersReducedMotion()) return;
+    gsap.fromTo(
+      el,
+      { opacity: 0, y: 8 },
+      { opacity: 1, y: 0, duration: 0.32, ease: "power2.out" }
+    );
   }, [question.id]);
 
   const answer = question.inputType === "text" || question.inputType === "number" ? text : selected;
 
   return (
-    <div className="border border-line bg-panel p-5">
+    <div ref={rootRef} className="glass rounded-xl p-5">
       <div className="mb-3 flex items-center gap-2">
         <HelpCircle size={16} className="text-review" />
         <span
@@ -62,10 +75,10 @@ export function QuestionCard({
                 type="button"
                 onClick={() => setSelected(opt)}
                 className={cn(
-                  "rounded border px-3 py-2 text-left text-[13px] transition-colors",
+                  "glass-hover rounded-xl border px-3 py-2 text-left text-[13px] transition-colors",
                   selected === opt
-                    ? "border-ink bg-ink text-paper"
-                    : "border-line hover:border-line-strong"
+                    ? "border-[rgb(var(--glow-accent)/0.4)] bg-[rgb(var(--glow-accent)/0.85)] text-accent-contrast"
+                    : "border-[var(--glass-border-soft)] bg-[var(--glass-bg-2)] hover:border-[rgb(var(--accent)/0.3)]"
                 )}
               >
                 {opt}

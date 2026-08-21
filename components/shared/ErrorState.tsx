@@ -3,6 +3,7 @@
 import { AlertTriangle, RefreshCw, WifiOff } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/utils";
 
 /**
  * What went wrong, in words, with a way out.
@@ -53,11 +54,13 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className={
+      className={cn(
+        "rounded-xl border backdrop-blur-md",
+        "border-[rgb(var(--glow-conflict)/0.3)] bg-[rgb(var(--glow-conflict)/0.08)]",
         compact
-          ? "flex flex-wrap items-start gap-2.5 border border-conflict/40 bg-conflict-soft/40 px-3 py-2.5"
-          : "flex flex-wrap items-start gap-3 border border-conflict/40 bg-conflict-soft/40 px-4 py-3.5"
-      }
+          ? "flex flex-wrap items-start gap-2.5 px-3 py-2.5"
+          : "flex flex-wrap items-start gap-3 px-4 py-3.5"
+      )}
     >
       <Icon size={16} className="mt-0.5 shrink-0 text-conflict" />
       <div className="min-w-0 flex-1">

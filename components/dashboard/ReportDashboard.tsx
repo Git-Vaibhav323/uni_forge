@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -33,6 +33,7 @@ import {
   outputFormatLabel,
 } from "@/lib/analytics";
 import { stepHref } from "@/lib/workflow";
+import { countUp, gsapReveal } from "@/lib/motion";
 import {
   CompletenessDonut,
   EstablishedBar,
@@ -142,6 +143,19 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
     }
   );
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const revealedFor = useRef<string>();
+
+  // Reveal the dashboard's sections once, the moment the data they're built
+  // from actually exists — not on every re-render (a poll, an answer
+  // elsewhere) and not before `project` resolves.
+  useLayoutEffect(() => {
+    if (!project || !rootRef.current) return;
+    if (revealedFor.current === project.id) return;
+    revealedFor.current = project.id;
+    gsapReveal(rootRef.current.children, { stagger: 0.06, y: 12 });
+  }, [project]);
+
   if (!project) return null;
 
   const blocked = workflow.needsReview;
@@ -153,9 +167,9 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
   const citationScore = completeness.citedPercent;
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {output && hasCaveats && !blocked && (
-        <div className="flex flex-wrap items-start gap-2.5 border border-review/40 bg-review-soft/40 px-4 py-3">
+        <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-[rgb(var(--glow-review)/0.3)] bg-[rgb(var(--glow-review)/0.08)] px-4 py-3 backdrop-blur-md">
           <AlertTriangle size={16} className="mt-0.5 shrink-0 text-review" />
           <div>
             <p className="text-[13px] font-medium text-ink">
@@ -172,7 +186,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
       )}
 
       {blocked && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-conflict/40 bg-conflict-soft/50 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[rgb(var(--glow-conflict)/0.3)] bg-[rgb(var(--glow-conflict)/0.08)] px-4 py-3 backdrop-blur-md">
           <div className="flex items-start gap-2.5">
             <ShieldAlert size={16} className="mt-0.5 shrink-0 text-conflict" />
             <div>
@@ -233,7 +247,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
         </CardHeader>
         <CardBody>
           {deliveryOutput && project.goal === "replacement_recommendation" && (
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface-soft/40 px-3 py-2.5">
+            <div className="glass mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5">
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-ink">
                   Delivery format ready
@@ -296,7 +310,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
           )}
 
           {output?.qaNotes && output.qaNotes.length > 0 && (
-            <div className="mt-3 border-t border-line pt-3">
+            <div className="mt-3 border-t border-[var(--glass-border-soft)] pt-3">
               <p className="label-caps mb-1.5">QA notes</p>
               <ul className="space-y-1">
                 {output.qaNotes.map((note, i) => (
@@ -336,23 +350,24 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
         </Card>
         <StatCard
           label="Questions answered"
-          value={`${project.completionScore}%`}
+          value={project.completionScore}
+          suffix="%"
           hint="setup progress"
         />
         <StatCard
           label="Established"
-          value={String(established.established)}
+          value={established.established}
           hint="status + citation"
         />
         <StatCard
           label="Gaps & withheld"
-          value={String(completeness.gaps + completeness.withheld)}
+          value={completeness.gaps + completeness.withheld}
           hint="excluded from the report"
           tone={completeness.gaps + completeness.withheld > 0 ? "review" : undefined}
         />
         <StatCard
           label="Open holds"
-          value={String(workflow.pendingReviewCount)}
+          value={workflow.pendingReviewCount}
           hint="waiting on a person"
           tone={workflow.pendingReviewCount > 0 ? "conflict" : undefined}
         />
@@ -417,7 +432,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-left text-[13px]">
                 <thead>
-                  <tr className="border-b border-line">
+                  <tr className="border-b border-[var(--glass-border-soft)]">
                     <th className="label-caps px-4 py-2 font-normal">Field</th>
                     <th className="label-caps px-4 py-2 font-normal">
                       Existing
@@ -432,7 +447,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
                   {comparison.map((row) => (
                     <tr
                       key={row.field}
-                      className="border-b border-line last:border-b-0"
+                      className="border-b border-[var(--glass-border-soft)] last:border-b-0"
                     >
                       <td className="px-4 py-2.5 font-medium capitalize">
                         {row.field.replace(/_/g, " ")}
@@ -487,7 +502,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
               description="Every field carries a value and a source."
             />
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className="divide-y divide-[var(--glass-border-soft)]">
               {gaps.map((gap) => (
                 <li
                   key={gap.field}
@@ -564,19 +579,31 @@ function ChartCard({
 function StatCard({
   label,
   value,
+  suffix = "",
   hint,
   tone,
 }: {
   label: string;
-  value: string;
+  value: number;
+  suffix?: string;
   hint: string;
   tone?: "review" | "conflict";
 }) {
+  const numRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const el = numRef.current;
+    if (!el) return;
+    const { kill } = countUp((v) => (el.textContent = `${v}${suffix}`), { to: value });
+    return kill;
+  }, [value, suffix]);
+
   return (
     <Card>
       <CardBody>
         <p className="label-caps">{label}</p>
         <p
+          ref={numRef}
           className={
             "num mt-1 font-mono text-[22px] font-semibold " +
             (tone === "conflict"
@@ -586,7 +613,7 @@ function StatCard({
               : "text-ink")
           }
         >
-          {value}
+          0{suffix}
         </p>
         <p className="mt-0.5 text-[12px] text-muted">{hint}</p>
       </CardBody>

@@ -119,7 +119,7 @@ export function JobStepper({
                   "scale-110 border-ink bg-ink text-paper",
                 step.state === "blocked" &&
                   "border-conflict bg-conflict-soft text-conflict",
-                step.state === "todo" && "border-line-strong bg-panel text-faint"
+                step.state === "todo" && "glass-input border-line-strong text-faint"
               )}
             >
               {step.state === "done" ? (

@@ -37,10 +37,10 @@ export function CatalogTable({
   onSelect: (line: CatalogLine) => void;
 }) {
   return (
-    <div className="overflow-x-auto border border-line bg-panel">
+    <div className="glass overflow-x-auto rounded-xl">
       <table className="w-full border-collapse text-left text-[13px]">
         <thead>
-          <tr className="border-b border-line">
+          <tr className="border-b border-[var(--glass-border-soft)]">
             <th className="label-caps px-3 py-2 text-faint">Status</th>
             {COLUMNS.map((column) => (
               <th
@@ -68,7 +68,7 @@ export function CatalogTable({
                 }
               }}
               className={cn(
-                "cursor-pointer border-b border-line align-top last:border-b-0 hover:bg-line/20",
+                "cursor-pointer border-b border-[var(--glass-border-soft)] align-top last:border-b-0 hover:bg-line/20",
                 line.id === selectedId && "bg-accent-soft/40"
               )}
             >

@@ -103,7 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="Close navigation"
           onClick={closeDrawer}
           className={cn(
-            "absolute inset-0 bg-ink/40 transition-opacity duration-panel",
+            "absolute inset-0 bg-ink/30 backdrop-blur-sm transition-opacity duration-panel",
             drawerOpen ? "opacity-100" : "opacity-0"
           )}
         />
@@ -113,7 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-modal="true"
           aria-label="Navigation"
           className={cn(
-            "absolute inset-y-0 left-0 shadow-overlay",
+            "absolute inset-y-0 left-0",
             "transition-transform duration-panel ease-forge",
             drawerOpen ? "translate-x-0" : "-translate-x-full"
           )}

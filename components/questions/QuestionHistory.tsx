@@ -15,7 +15,7 @@ export function QuestionHistory({ questions }: { questions: Question[] }) {
       {questions.map((q) => (
         <li
           key={q.id}
-          className="flex items-start gap-2.5 border-b border-line py-3 last:border-0"
+          className="flex items-start gap-2.5 border-b border-[var(--glass-border-soft)] py-3 last:border-0"
         >
           {q.status === "answered" ? (
             <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-verified" />

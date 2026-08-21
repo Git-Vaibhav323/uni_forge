@@ -22,21 +22,29 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants: Record<Variant, string> = {
-  // The Forge accent is reserved for the one genuinely primary action on a
-  // screen. Everything else is neutral, which is what keeps the accent
-  // meaningful when it does appear.
+  // Orange acrylic — the one genuinely primary action on a screen, so it's
+  // the only surface that gets a real glow. Translucent, not a flat fill.
   primary:
-    "bg-accent text-accent-contrast hover:brightness-[1.07] active:brightness-95 " +
-    "shadow-raised hover:shadow-overlay " +
-    "disabled:bg-line-strong disabled:text-faint disabled:shadow-none",
+    "rounded-xl border border-[rgb(var(--glow-accent)/0.4)] bg-[rgb(var(--glow-accent)/0.85)] text-accent-contrast " +
+    "shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_0_0_1px_rgb(var(--glow-accent)/0.15),0_8px_20px_-6px_rgb(var(--glow-accent)/0.45)] " +
+    "hover:bg-[rgb(var(--glow-accent)/0.95)] hover:shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_0_0_1px_rgb(var(--glow-accent)/0.25),0_10px_28px_-6px_rgb(var(--glow-accent)/0.6)] " +
+    "active:brightness-95 " +
+    "disabled:border-line-strong disabled:bg-line-strong disabled:text-faint disabled:shadow-none",
+  // Clear glass — a real translucent surface, not a bordered white box.
   secondary:
-    "bg-panel text-ink border border-line hover:border-line-strong hover:bg-hover " +
-    "active:bg-line/40 disabled:text-faint disabled:hover:border-line",
+    "glass rounded-xl text-ink hover:bg-[var(--glass-bg-3)] " +
+    "active:bg-[var(--glass-bg-2)] disabled:text-faint disabled:shadow-none",
   ghost:
-    "text-ink hover:bg-hover active:bg-line/60 disabled:text-faint disabled:hover:bg-transparent",
+    "rounded-xl text-ink hover:glass hover:bg-[var(--glass-bg-2)] active:bg-[var(--glass-bg-1)] " +
+    "disabled:text-faint disabled:hover:bg-transparent disabled:hover:shadow-none",
+  // Subtle red-tinted glass — a clear destructive affordance without a solid
+  // alarm-red fill.
   danger:
-    "bg-conflict text-accent-contrast hover:brightness-110 active:brightness-95 " +
-    "disabled:bg-line-strong disabled:text-faint",
+    "rounded-xl border border-[rgb(var(--glow-conflict)/0.35)] bg-[rgb(var(--glow-conflict)/0.12)] text-conflict " +
+    "shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] backdrop-blur-md " +
+    "hover:bg-[rgb(var(--glow-conflict)/0.2)] hover:border-[rgb(var(--glow-conflict)/0.5)] " +
+    "active:bg-[rgb(var(--glow-conflict)/0.28)] " +
+    "disabled:border-line-strong disabled:bg-line-strong disabled:text-faint disabled:shadow-none",
 };
 
 const sizes: Record<Size, string> = {

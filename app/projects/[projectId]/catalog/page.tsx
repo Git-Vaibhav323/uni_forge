@@ -159,7 +159,7 @@ export default function CatalogStepPage({
               "border px-2 py-1 font-mono text-[11px] uppercase tracking-[0.04em]",
               value === filter
                 ? "border-ink bg-ink text-paper"
-                : "border-line text-muted hover:border-line-strong"
+                : "border-[var(--glass-border-soft)] text-muted hover:border-line-strong"
             )}
           >
             {value === "all" ? "All" : CATALOG_STATUS_LABELS[value]}
@@ -191,7 +191,7 @@ export default function CatalogStepPage({
             {selected ? (
               <CatalogRowDetail line={selected} />
             ) : (
-              <div className="border border-dashed border-line px-3 py-6 text-center">
+              <div className="border border-dashed border-[var(--glass-border-soft)] px-3 py-6 text-center">
                 <p className="text-[12px] text-muted">
                   Select a row to see all {summary?.columnCount ?? 252} columns,
                   their sources, and the reasons behind the blanks.
