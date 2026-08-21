@@ -70,6 +70,12 @@ class SourceResult:
     url: str | None = None
     reason: str = ""
     checked: tuple[str, ...] = ()
+    # True when verification could not run *at all* — a misconfigured or
+    # unimplemented fetch provider, not a fact about this part. Kept separate
+    # because "we looked and this part has no page" and "we never looked"
+    # are different claims, and collapsing them is how a broken provider
+    # silently produced a thousand empty `MFR URL` cells.
+    misconfigured: bool = False
 
     @property
     def found(self) -> bool:
@@ -146,6 +152,21 @@ def verify_product_page(
         try:
             text, final_url = fetch(url)
         except Exception as exc:
+            # 501 means the configured provider is not implemented (Apify) or
+            # is missing credentials — the fetcher failing, not the page
+            # missing. Every URL answers that way, so retrying the remaining
+            # candidates cannot help, and calling it "no page found" would
+            # state something about a part that was never checked.
+            # 502 (timeout, non-HTML, connection refused) is a real attempt at
+            # a real URL and still counts as a miss, so it falls through.
+            status = getattr(exc, "status_code", None)
+            if status == 501:
+                logger.warning("Source verification unavailable: %s", exc)
+                return SourceResult(
+                    reason=f"source verification unavailable: {exc}",
+                    checked=tuple(checked),
+                    misconfigured=True,
+                )
             logger.debug("Source check failed for %s: %s", url, exc)
             continue
 

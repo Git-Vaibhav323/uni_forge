@@ -68,6 +68,10 @@ class EnrichedPart:
     scan: TokenScan | None = None
     descriptions: description_stage.DescriptionSet | None = None
     notes: list[str] = field(default_factory=list)
+    # Set when source verification could not run (unwired/misconfigured fetch
+    # provider). Distinct from "verified and found nothing" — the batch runner
+    # reports these separately instead of shipping silent blanks.
+    source_unavailable: bool = False
 
     @property
     def category(self) -> Category | None:
@@ -82,22 +86,38 @@ def enrich_parts(
     *,
     llm: LlmSettings | None = None,
     verify_sources: bool = False,
+    max_workers: int = 1,
 ) -> list[EnrichedPart]:
     """Enrich a whole feed, batching the LLM classification calls.
 
     Prefer this over looping `enrich_part` when an LLM is configured: one call
     per row would mean a round trip for every description the rules could not
     place, which does not survive contact with a thousand-row feed.
+
+    `max_workers` > 1 enriches rows on a thread pool. It is only worth using
+    with `verify_sources`, where each row spends most of its time blocked on
+    HTTP with the GIL released — a thousand rows at up to three 30s candidate
+    URLs each is hours in sequence. Rows are independent (each builds its own
+    `DeliveryRow` and classification is already decided above), so order is the
+    only thing that needs preserving, and `executor.map` preserves it.
     """
     classifications = classify_many([part.part_desc for part in parts], llm=llm)
-    return [
-        enrich_part(
+    pairs = list(zip(parts, classifications))
+
+    def run(pair: tuple[CatalogPart, Classification | None]) -> EnrichedPart:
+        part, classification = pair
+        return enrich_part(
             part,
             classification=classification,
             verify_sources=verify_sources,
         )
-        for part, classification in zip(parts, classifications)
-    ]
+
+    if max_workers > 1 and len(pairs) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            return list(pool.map(run, pairs))
+    return [run(pair) for pair in pairs]
 
 
 def enrich_part(
@@ -134,7 +154,8 @@ def enrich_part(
     _write_identity(row, part, resolution, scanned)
 
     if verify_sources:
-        _write_verified_source(row, part, resolution)
+        source_result = _write_verified_source(row, part, resolution)
+        result.source_unavailable = source_result.misconfigured
 
     slots = attribute_stage.build_slots(scanned.facts, classification.category if classification else None)
     _write_attributes(row, slots)
@@ -250,6 +271,7 @@ def _write_verified_source(
         row.set("MFR URL", result.url, source="sources.verified", confidence=0.9)
     else:
         row.withhold("MFR URL", result.reason)
+    return result
 
 
 def _write_attributes(row: DeliveryRow, slots: list[attribute_stage.AttributeSlot]) -> None:

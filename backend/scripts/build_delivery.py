@@ -67,6 +67,12 @@ def main() -> int:
         action="store_true",
         help="fetch manufacturer sites to verify MFR URL (one request per row)",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="parallel rows while verifying sources (I/O-bound; try 16)",
+    )
     args = parser.parse_args()
 
     if not args.input.is_file():
@@ -82,12 +88,19 @@ def main() -> int:
         print("No LLM configured (LLM_PROVIDER/LLM_API_KEY); using rules only.", file=sys.stderr)
 
     # Batched so LLM classification costs a handful of calls, not one per row.
-    enriched_parts = enrich_parts(parts, llm=llm, verify_sources=args.verify_sources)
+    enriched_parts = enrich_parts(
+        parts,
+        llm=llm,
+        verify_sources=args.verify_sources,
+        max_workers=args.workers,
+    )
 
     statuses: Counter[str] = Counter()
     rows = []
+    source_unavailable = 0
     for enriched in enriched_parts:
         statuses[enriched.status] += 1
+        source_unavailable += 1 if enriched.source_unavailable else 0
         rows.append(enriched.row)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -96,6 +109,17 @@ def main() -> int:
     print(f"{len(rows)} rows → {args.output}")
     for status, count in statuses.most_common():
         print(f"  {status:14} {count:5}  ({100 * count / len(rows):.1f}%)")
+
+    # A fetch provider that cannot run is a configuration failure, not a
+    # finding about the catalogue. Saying so here is what stops a run from
+    # looking successful while every source column is silently blank.
+    if source_unavailable:
+        print(
+            f"\nWARNING: source verification could not run for {source_unavailable} "
+            f"of {len(rows)} rows — MFR URL is blank because nothing was checked, "
+            "not because no page exists. Check WEB_FETCH_PROVIDER in backend/.env.",
+            file=sys.stderr,
+        )
     return 0
 
 

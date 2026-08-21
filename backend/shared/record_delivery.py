@@ -35,6 +35,34 @@ IDENTITY_FIELDS: frozenset[str] = frozenset(
     {"model", "part_number", "mpn", "manufacturer", "brand", "product_name"}
 )
 
+# Fields that describe *the job* — which part is being replaced, why, what was
+# installed before — rather than the product being delivered.
+#
+# `replacement_pipeline._promote_candidate_attributes` writes these onto the
+# record as `verified` attributes so the QA gate and the narrative renderer can
+# read them. That is legitimate. What was not legitimate is them reaching here:
+# `_slots` consumes the whole record, so a delivered row came back with
+# ATTRIBUTE_LABEL 1..8 reading "Existing Part Number", "Reason For Replacement"
+# and friends, where the contract expects category specs like "Voltage Rating".
+# Process metadata is not a product attribute, so it never claims a slot.
+PROCESS_FIELDS: frozenset[str] = frozenset(
+    {
+        "existing_part_number",
+        "installed_part_description",
+        "installed_part_identifier",
+        "reason_for_replacement",
+        "target_specification",
+        "customer_requirement",
+        "manufacturer_name",
+        "replacement_product_name",
+        "replacement_product_part_number",
+        "replacement_product_manufacturer",
+    }
+)
+
+# Anything the attribute slots must never carry.
+EXCLUDED_FROM_SLOTS: frozenset[str] = IDENTITY_FIELDS | PROCESS_FIELDS
+
 # Record field name → the label the delivery format prints. Anything absent is
 # title-cased, which handles `body_material` → `Body Material` correctly; these
 # are the ones where that would read wrong or lose an established term.
@@ -109,7 +137,7 @@ def _slots(
 
     def add(field: RenderField, filled: bool) -> None:
         key = field.name.casefold()
-        if key in seen or key in IDENTITY_FIELDS:
+        if key in seen or key in EXCLUDED_FROM_SLOTS:
             return
         seen.add(key)
         facts.append(
@@ -155,11 +183,27 @@ def row_from_record(
 
     mpn = mpn_field.value.strip() if mpn_field else ""
     manufacturer = manufacturer_field.value.strip() if manufacturer_field else ""
-    brand = brand_field.value.strip() if brand_field else manufacturer
+    # A brand is not a manufacturer. Falling back to the manufacturer's legal
+    # entity name here produced rows claiming BRAND_NAME "Freud America, Inc."
+    # for a part whose brand is "Diablo®" — a stated fact that no source
+    # supports. With no brand established the column is withheld instead.
+    brand = brand_field.value.strip() if brand_field else ""
 
-    # `Part_Desc` is the feed's own words in a catalog job; here the job name is
-    # the closest equivalent — it is what the user called this product.
-    row.set("Part_Desc", project_name, source="project.name")
+    # `Part_Desc` is the feed's own words in a catalog job. The job name is NOT
+    # an equivalent: it is unvalidated free text the operator typed to label
+    # their work ("hola" during testing), and shipping it as product data put a
+    # test string in a delivered column. Only a described product supplies it.
+    description_field = _find(established, "product_name", "description", "part_desc")
+    if description_field is not None:
+        row.set(
+            "Part_Desc",
+            description_field.value.strip(),
+            source=f"record.{description_field.name}",
+        )
+    else:
+        row.withhold(
+            "Part_Desc", "no product description was established for this job"
+        )
     if mpn:
         row.set("Mfg_Part_Num", mpn, source=f"record.{mpn_field.name}")
         row.set(
@@ -290,6 +334,12 @@ def row_from_catalog_product(product: RenderCatalogProduct) -> DeliveryRow:
     return row
 
 
+def _row_mpn(row: DeliveryRow) -> str:
+    """The part number a built row identifies itself by, for de-duplication."""
+    cell = row.cells.get("Mfg_Part_Num")
+    return (cell.value if cell else "").strip().casefold()
+
+
 def delivery_rows_for_record(
     *,
     project_name: str,
@@ -297,16 +347,41 @@ def delivery_rows_for_record(
     withheld: list[RenderField],
     catalog_products: list[RenderCatalogProduct] | None = None,
 ) -> list[DeliveryRow]:
-    """Every row this job's record delivers, in reading order.
+    """Every row this job's record delivers, in reading order — one per part.
 
     The job's own product leads; anything it sourced as a candidate follows.
+
+    A replacement job used to emit both, and they collided: the pipeline
+    promotes the winning candidate's identity onto the job record (see
+    `replacement_pipeline._promote_candidate_attributes`), so `row_from_record`
+    and the first `row_from_catalog_product` described *the same part* and the
+    export carried it twice — once well, once badly. The candidate row wins
+    that tie: it is built from the sourced catalog entry, so it carries the
+    verified `MFR URL` and the real brand, where the record row only has what
+    was promoted back onto the job.
+
+    Two rows are still two rows when they are genuinely two parts. Only an
+    identical part number collapses, and a row that never established one is
+    never merged into another on the strength of a shared blank.
     """
-    rows = [
-        row_from_record(
-            project_name=project_name,
-            established=established,
-            withheld=withheld,
-        )
-    ]
-    rows.extend(row_from_catalog_product(p) for p in (catalog_products or []))
+    record_row = row_from_record(
+        project_name=project_name,
+        established=established,
+        withheld=withheld,
+    )
+    candidate_rows = [row_from_catalog_product(p) for p in (catalog_products or [])]
+
+    rows: list[DeliveryRow] = []
+    claimed: set[str] = set()
+    for row in [*candidate_rows, record_row]:
+        mpn = _row_mpn(row)
+        if mpn and mpn in claimed:
+            continue
+        if mpn:
+            claimed.add(mpn)
+        rows.append(row)
+
+    # Reading order is the job's own product first, then what it sourced —
+    # restored here because de-duplication above walks candidates first.
+    rows.sort(key=lambda row: 0 if row is record_row else 1)
     return rows
