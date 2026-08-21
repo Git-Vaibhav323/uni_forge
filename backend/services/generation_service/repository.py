@@ -265,11 +265,13 @@ def _recommendations_for(
     ]
 
 
-def _collect(db: Session, project: ProjectRow) -> tuple[list[RenderField], list[RenderField]]:
+def _fetch_attrs_and_evidence(
+    db: Session, project_id: str
+) -> tuple[list[AttributeRow], dict[str, list[AttributeEvidenceRow]]]:
     attrs = list(
         db.scalars(
             select(AttributeRow)
-            .where(AttributeRow.project_id == project.id)
+            .where(AttributeRow.project_id == project_id)
             .order_by(AttributeRow.name.asc())
         ).all()
     )
@@ -281,6 +283,13 @@ def _collect(db: Session, project: ProjectRow) -> tuple[list[RenderField], list[
             )
         ).all():
             ev_map.setdefault(row.attribute_id, []).append(row)
+    return attrs, ev_map
+
+
+def _collect(
+    db: Session, project: ProjectRow
+) -> tuple[list[RenderField], list[RenderField], list[AttributeRow], dict[str, list[AttributeEvidenceRow]]]:
+    attrs, ev_map = _fetch_attrs_and_evidence(db, project.id)
 
     established: list[RenderField] = []
     withheld: list[RenderField] = []
@@ -301,7 +310,7 @@ def _collect(db: Session, project: ProjectRow) -> tuple[list[RenderField], list[
         else:
             withheld.append(item)
 
-    return established, withheld
+    return established, withheld, attrs, ev_map
 
 
 def run_qa(db: Session, project: ProjectRow) -> tuple[QaResult, _RecordSnapshot]:
@@ -311,7 +320,7 @@ def run_qa(db: Session, project: ProjectRow) -> tuple[QaResult, _RecordSnapshot]
     sync_reviews(db, project)
     db.flush()
 
-    established, withheld = _collect(db, project)
+    established, withheld, attrs, ev_map = _collect(db, project)
     snapshot = _RecordSnapshot(established=established, withheld=withheld)
 
     conflicting = [f.name for f in withheld if f.status == "conflicting"]
@@ -355,17 +364,9 @@ def run_qa(db: Session, project: ProjectRow) -> tuple[QaResult, _RecordSnapshot]
         unresolved_bom_lines=unresolved_bom,
     )
 
-    attrs = list(
-        db.scalars(select(AttributeRow).where(AttributeRow.project_id == project.id)).all()
-    )
-    ev_map: dict[str, list[AttributeEvidenceRow]] = {}
-    if attrs:
-        for row in db.scalars(
-            select(AttributeEvidenceRow).where(
-                AttributeEvidenceRow.attribute_id.in_([a.id for a in attrs])
-            )
-        ).all():
-            ev_map.setdefault(row.attribute_id, []).append(row)
+    # attrs/ev_map already fetched by _collect above — same rows, no writes
+    # to either table happened in between, so re-querying here was pure
+    # duplicate work.
     pending_fields = prioritized_open_fields(
         goal=project.goal,
         category=project.category,
@@ -675,7 +676,7 @@ def generate_output(
         )
         if catalog_rows > 0:
             restore_replacement_compatibility(db, project, document_excerpt=excerpt_text)
-            established, withheld = _collect(db, project)
+            established, withheld, _attrs, _ev_map = _collect(db, project)
             snapshot = _RecordSnapshot(established=established, withheld=withheld)
         db.flush()
     document_excerpts = collect_document_excerpts(db, project.id)

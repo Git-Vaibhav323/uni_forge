@@ -61,16 +61,22 @@ def _duplicate_http(exc: DuplicateFileError) -> HTTPException:
 
 
 @router.post("/{project_id}/files")
-async def upload_file(
+def upload_file(
     project_id: str,
     file: UploadFile,
     intent: UploadIntent | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> dict:
+    # Plain `def`, not `async def`: everything below (the DB lookup, the sync
+    # S3 put in store_upload) is blocking. FastAPI runs a sync path function
+    # in its threadpool automatically, same as `add_web_source` right below
+    # already does — an `async def` wrapping blocking calls instead stalls
+    # the whole event loop for every other in-flight request on this service
+    # for the duration of the upload.
     if db.get(ProjectRow, project_id) is None:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    content = await file.read()
+    content = file.file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Empty file")
 
