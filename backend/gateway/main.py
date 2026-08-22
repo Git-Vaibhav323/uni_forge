@@ -12,12 +12,35 @@ Every public route is now a proxy — there are no stub routers left.
 relationship-service (:8006) and vision-service (:8007) stay internal.
 """
 
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from gateway.config import settings
 from gateway.proxy import router as proxy_router
+from shared.db.session import configure_engine
+
+logger = logging.getLogger(__name__)
+
+# Needed here (not just by the services) because the gateway now verifies
+# project ownership itself before forwarding — see gateway/auth.py.
+configure_engine(settings.database_url)
+
+# Auth fails closed (see shared/auth.py) — every protected request will 401 or
+# 500 without these, which is correct, but a silent misconfiguration is a bad
+# way to find that out. Loud at boot instead.
+if not settings.supabase_jwt_secret:
+    logger.warning(
+        "SUPABASE_JWT_SECRET is not set — every authenticated request will be rejected. "
+        "See backend/.env.example."
+    )
+if not settings.internal_service_token:
+    logger.warning(
+        "INTERNAL_SERVICE_TOKEN is not set — every proxied request will be rejected by "
+        "the downstream services. See backend/.env.example."
+    )
 
 app = FastAPI(
     title="ForgeData API",

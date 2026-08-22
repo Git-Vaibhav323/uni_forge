@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { apiMode } from "@/lib/api";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { UserMenu } from "@/components/auth/UserMenu";
 
 interface NavItem {
   href: string;
@@ -147,6 +148,9 @@ export function Sidebar({
           )}
         >
           <ThemeToggle showLabel={!collapsed || inDrawer} />
+        </div>
+        <div className="mt-1.5 border-t border-[var(--glass-border-soft)] pt-1.5">
+          <UserMenu collapsed={collapsed && !inDrawer} />
         </div>
       </div>
     </aside>

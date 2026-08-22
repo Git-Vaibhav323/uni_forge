@@ -14,7 +14,7 @@ import type {
  * Deliberately includes a conflicting value (pressure), a missing
  * high-risk field (chemical compatibility), and a repeated connection-
  * standard error across sibling SKUs — so the review + bulk-propagation
- * screens have something real to show. See docs/demo-data-notes.md.
+ * screens have something real to show. See docs/development/demo-data-notes.md.
  */
 
 const now = new Date().toISOString();

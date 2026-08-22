@@ -1,476 +1,408 @@
 # ForgeData
 
-Evidence-grounded product intelligence for **industrial equipment and non-industrial
-projects alike** (replacement specs, RFQs, datasheets, BOMs, tech migrations, etc.).
-Turns fragmented data (PDFs, web pages, incomplete catalogs) into a complete,
-validated, human-approved output.
+Evidence-grounded product intelligence for industrial equipment and
+non-industrial projects alike (replacement specs, RFQs, datasheets, BOMs,
+tech migrations, catalog enrichment). Turns fragmented source material — PDF
+datasheets, product photos, incomplete CSV catalogs, web pages — into a
+complete, validated, human-approved output.
 
 Every field carries its source. Nothing gets invented. Conflicts and
-high-risk fields always pause for human approval.
+high-risk fields always pause for a person.
 
-**→ Read `context.md`** for the full project brief.  
-**→ Read `plan.md`** for the backend microservices roadmap.
+> **Full documentation lives in [`docs/`](docs/)** — this README is the
+> map and the fast path to running it locally. See
+> [`docs/architecture/README.md`](docs/architecture/README.md) for the full
+> system design with diagrams, [`context.md`](context.md) for the governing
+> data rules, and [`backend/README.md`](backend/README.md) for
+> service-by-service backend detail.
 
 ---
 
-## Prerequisites
+## 1. Project overview
 
-| Tool | Version | Notes |
+ForgeData runs a goal-driven loop, not a one-shot extraction:
+
+```
+Sign in → define goal → ingest documents (upload / web URL / pasted HTML)
+   → extract facts + evidence (never invent)
+   → check completeness → ask the single most important missing question
+   → validate answer → update the record → repeat
+   → pause for human approval on conflicts / high-risk fields
+   → generate the final output → QA gate → download
+```
+
+Three rules shape everything else in the codebase (see
+[`context.md`](context.md) for the full list):
+
+1. **Evidence-first** — every field carries its source (document/URL, page,
+   quoted text, confidence, status). Nothing renders as a bare value.
+2. **Abstention over hallucination** — a field is `missing`, `conflicting`,
+   or `needs_review` rather than guessed.
+3. **Bulk-fix propagation** — one human correction can apply across every
+   sibling record that shares the same extraction error.
+
+## 2. Core features
+
+- **Google sign-in** via Supabase Auth — every job is owned by the user who
+  created it.
+- **Adaptive questions** — one at a time, rule-based with an optional LLM for
+  contextual wording, goal- and category-aware.
+- **Evidence extraction** — PDFs, web pages, and (optionally) OCR'd nameplate
+  photos, each producing a cited attribute, never a bare value.
+- **Review holds** — a conflict or an unevidenced safety-critical field stops
+  for a person; bulk propagation applies one correction across sibling jobs.
+- **Compatibility + BOM** — requirement vs. rated-value checks, with
+  `unknown` as a first-class abstention rather than a guessed pass/fail.
+- **Report generation** — a QA-gated, citation-only document; a catalog job's
+  deliverable is the 252-column Unilog delivery format instead.
+- **Background pre-generation** — a report starts generating the moment a job
+  is ready, so Print is often instant.
+- **Full-screen, unmissable loading states** for review decisions and report
+  generation — no operation looks frozen.
+- **Catalog enrichment** — a messy 6-column feed classified, brand-resolved,
+  and expanded into the full delivery schema, cell by cell, with a reason for
+  every blank.
+
+## 3. Architecture
+
+```mermaid
+flowchart LR
+    User(("User")) --> FE["Next.js<br/>Netlify"]
+    FE --> GW["FastAPI Gateway<br/>Railway"]
+    GW --> Svcs["8 backend services<br/>(same container)"]
+    FE -.OAuth.-> SB[("Supabase<br/>Auth")]
+    GW --> SB
+    Svcs --> AI["Groq / Gemini /<br/>OpenRouter"]
+```
+
+Full diagrams (request flow, job queue, AI fallback, data stores) are in
+[`docs/architecture/README.md`](docs/architecture/README.md).
+
+## 4. Tech stack
+
+| Layer | Stack |
+| --- | --- |
+| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Recharts, GSAP |
+| Auth | Supabase Auth (Google OAuth), `@supabase/ssr` |
+| Backend | FastAPI, Pydantic, SQLAlchemy 2, Alembic, `httpx` (gateway proxy) |
+| Database | PostgreSQL 16 (local Docker, or Supabase Postgres) |
+| Object storage | MinIO locally, or Supabase Storage / any S3-compatible bucket |
+| AI | Gemini (input phase); Groq → Gemini → OpenRouter fallback chain (report phase) |
+| Testing | pytest (backend, ~465 tests), `tsc`/`eslint`/`next build` (frontend) |
+| Deployment | Netlify (frontend), Railway (backend) |
+
+## 5. Application workflow
+
+A guided, linear workflow, not equal tabs — a job is opened like a case
+file, answered, grounded in evidence, and lands on a report dashboard.
+
+```
+Jobs hub → New job → Questions → Evidence → [Review] → Report
+   /      /projects/new                     only if      /dashboard
+                                            holds exist
+```
+
+| Step | Route | Purpose |
 | --- | --- | --- |
-| **Node.js** | 18+ | Frontend |
-| **Python** | **3.12+** | Backend venv — **do not use 3.14** (deps not supported yet) |
-| **Docker** | Colima or Docker Desktop | Optional if you use **Supabase** for Postgres + Storage. Otherwise Postgres + MinIO. |
+| Sign in | `/auth/login` | Google OAuth — public, the only unauthenticated route besides its callback |
+| Hub | `/` | Job cards + filters + **Start new job** — protected |
+| New job | `/projects/new` | Name, work type, deliverable, optional files |
+| Setup | `/projects/[id]/setup` | Recap of how the job was opened; add more files |
+| Questions | `/projects/[id]/questions` | One question at a time |
+| Evidence | `/projects/[id]/evidence` | Uploads, web URLs, cited fields, re-scan |
+| Review | `/projects/[id]/review` | Only when the backend reports holds |
+| Report | `/projects/[id]/dashboard` | Charts, gaps, download — full-screen loader while generating |
 
----
+`/projects/[id]` resolves to wherever the job actually stands — a generated
+job opens its report, an unfinished one resumes at its first open question.
+Review is conditional: inserted into the stepper only when
+`project.pendingApprovalsCount > 0`, `conflictsCount > 0`, or a review item
+is still open (`lib/workflow.ts`).
 
-## Run the full stack (first time)
+## 6. Authentication
 
-### 1. Start infrastructure (Postgres + MinIO)
+Supabase Auth, Google OAuth only. The gateway is the sole service that
+verifies a session; everything behind it trusts the gateway via a shared
+internal secret. Full detail, sequence diagrams, and the exact env vars are
+in [`docs/authentication/README.md`](docs/authentication/README.md) —
+short version:
 
-```bash
-cd backend
-cp .env.example .env
-docker compose up -d
-docker compose ps    # postgres + minio should be running/healthy
+- **Sign-in**: `/auth/login` → Google → Supabase → `/auth/callback` → session
+  cookie → redirected to wherever you were headed.
+- **Route protection**: `middleware.ts` redirects any unauthenticated
+  request on a non-`/auth` route to `/auth/login?next=<path>`.
+- **Backend verification**: the gateway checks the Supabase JWT
+  (`SUPABASE_JWT_SECRET`) on every request and refuses (fails closed) if it
+  is not configured — this is not optional in production.
+- **Profile**: created/refreshed on first sign-in, keyed by the Supabase user
+  id, never duplicated.
+- **Project isolation**: every project is stamped with its creator; the
+  gateway returns `404` (not `403`) for a project someone else owns, whether
+  reached directly or through a review/output/job id. Projects created
+  before auth existed have no owner and stay reachable by anyone signed
+  in — a deliberate legacy state, documented in
+  [`docs/authentication/README.md`](docs/authentication/README.md#project-ownership).
+
+## 7. Backend/service architecture
+
+Nine independent FastAPI apps behind one gateway — see
+[`backend/README.md`](backend/README.md) for the complete breakdown
+(routes, DB tables, per-service test commands):
+
+```
+Frontend → gateway :8000 → project-service   :8001  (jobs CRUD)
+                          → file-service      :8002  (uploads + object storage)
+                          → question-service  :8003  (hybrid question engine)
+                          → evidence-service  :8004  (cited attributes + catalog)
+                          → review-service    :8005  (conflict / high-risk holds)
+                          → generation-service :8008 (outputs + QA gate + download)
+
+relationship-service :8006  (variants, compatibility, BOM) — internal only
+vision-service       :8007  (nameplate OCR inspection) — internal only
 ```
 
-Postgres is on host port **5433** (not 5432) to avoid conflicts with local Postgres or Colima.
+Long-running work (extraction, catalog enrichment, report generation) runs
+behind a `202 + job id` response and a poll loop
+(`backend/shared/task_jobs.py`) rather than holding the HTTP request open.
 
-### 2. Set up backend (Python venv)
+## 8. Database/storage architecture
 
-```bash
-cd backend
-python3.12 -m venv .venv
-source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-alembic upgrade head               # must use venv alembic, not system python
+- **Postgres** — every ForgeData table (`projects`, `documents`,
+  `attributes`, `questions`, `review_items`, `outputs`, `task_jobs`,
+  `catalog_lines`, `user_profiles`, …), managed by Alembic (`backend/alembic/`,
+  migrations `001`–`012`).
+- **Object storage** — uploaded documents and generated report artifacts,
+  S3-compatible API (MinIO locally, Supabase Storage or any S3 bucket in
+  production).
+- **Supabase Auth** is a separate concern from both — it never holds
+  ForgeData's own data, and ForgeData never reads/writes through Supabase's
+  REST/RLS layer, only through its own SQLAlchemy connection to Postgres.
+
+## 9. AI provider/fallback architecture
+
+Two independently configured chains — see
+[`docs/architecture/README.md#ai-provider-fallback`](docs/architecture/README.md#ai-provider-fallback)
+for the diagram:
+
+- **Input phase** (question wording): single provider, `LLM_PROVIDER`,
+  recommended Gemini. Optional — rules cover it when off.
+- **Report phase** (`generation-service`): **Groq → Gemini → OpenRouter**,
+  built from whichever `GROQ_API_KEY`/`GEMINI_API_KEY`/`OPENROUTER_API_KEY`
+  are set; falls back to the legacy single-provider pair if none are.
+  Implemented as a linked-list `LlmSettings.fallback` in
+  `backend/shared/llm_ranker.py`, so `complete_json` walks the chain with
+  zero signature changes anywhere it is called from.
+
+Every call has its own timeout and a rule-based fallback — no report or
+question ever hard-fails because an AI provider is unreachable.
+
+## 10. Caching/performance approach
+
+- **Frontend request cache** (`lib/api.ts`) — short-TTL in-memory GET cache +
+  in-flight dedupe, invalidated explicitly on every write.
+- **Report pre-generation** — starts in the background
+  (`components/job/JobProvider.tsx` + `lib/api.ts:prefetchOutput`) the moment
+  a job is ready to generate, so clicking Print often just picks up an
+  already-finished (or already-running) artifact. Any action that changes
+  the record discards the prefetch.
+- **Backend session-scoped memoization** — `load_catalog_parts_for_project`
+  (replacement-recommendation jobs) caches on the SQLAlchemy session, cutting
+  up to 3 redundant S3-reads-and-CSV-parses per report to 1.
+- **Duplicate document-excerpt reads eliminated** in `generate_output` — a
+  second, unconditional re-fetch of document text (S3 + PDF/OCR) was removed
+  in favor of reusing the first read.
+
+No external cache (Redis, etc.) — the per-session data volume does not
+justify it; see [`docs/architecture/README.md#caching`](docs/architecture/README.md#caching).
+
+## 11. Project structure
+
+```
+forge/
+├── app/                    Next.js pages (workflow routes)
+│   ├── auth/                login, OAuth callback
+│   └── projects/[projectId]/  setup · questions · evidence · review · dashboard
+├── components/
+│   ├── auth/                 AuthProvider, UserMenu
+│   ├── job/                  stepper, context menu, job shell/provider
+│   ├── dashboard/             report dashboard + charts
+│   └── ...                    catalog, questions, evidence, review, outputs, ui, shared
+├── lib/
+│   ├── types.ts               canonical schema (kept in sync with backend/shared/schemas.py)
+│   ├── api.ts                 mock/live seam, request caching, report prefetch
+│   ├── supabase/               browser + server Supabase clients
+│   ├── workflow.ts             step model, conditional Review, resume routing
+│   └── analytics.ts            dashboard data, derived client-side
+├── middleware.ts             route protection
+├── backend/
+│   ├── gateway/               public API :8000 — auth, ownership checks, proxying
+│   ├── shared/                 schemas, DB models, question engine, auth, task queue
+│   ├── services/               9 independent FastAPI apps
+│   ├── alembic/                 migrations 001–012
+│   ├── scripts/                 run-dev.sh (local), start-prod.sh (Railway)
+│   └── README.md               backend service-by-service detail
+├── docs/
+│   ├── architecture/            system design, diagrams, design tokens
+│   ├── api/                     route table, auth requirement
+│   ├── authentication/          full auth flow, Google OAuth setup, env vars
+│   ├── deployment/               Netlify + Railway + Supabase, checklist
+│   ├── development/               full local setup, troubleshooting
+│   └── testing/                   suite structure, delivery-format scorecard
+├── context.md                 governing data rules
+├── plan.md                    original microservices build plan (historical)
+├── netlify.toml                frontend deploy config
+└── backend/railway.json         backend deploy config
 ```
 
-Verify:
+## 12. Local development setup
 
 ```bash
-which alembic    # → .../backend/.venv/bin/alembic
-python --version # → Python 3.12.x
-```
+# Infra
+cd backend && cp .env.example .env && docker compose up -d
 
-### 3. Start backend services (gateway + microservices)
-
-**Terminal 1 — backend:**
-
-```bash
-cd backend
-source .venv/bin/activate
+# Backend
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && alembic upgrade head
 ./scripts/run-dev.sh
-```
 
-This starts:
-
-| Process | Port | Role |
-| --- | --- | --- |
-| Gateway | **8000** | Public API (frontend connects here) |
-| project-service | 8001 | Job CRUD |
-| file-service | 8002 | File uploads + web sources + object storage |
-| question-service | 8003 | Hybrid question engine + completeness loop |
-| evidence-service | 8004 | PDF/web extraction → cited attributes (synced with Questions) |
-| review-service | 8005 | Conflict / high-risk holds, decisions, propagation |
-| relationship-service | 8006 | Variants, compatibility, BOM (internal — not proxied) |
-| vision-service | 8007 | Nameplate OCR (internal — not proxied; OCR off by default) |
-| generation-service | 8008 | Outputs, QA gate, artifact download |
-
-Verify:
-
-```bash
-curl http://127.0.0.1:8000/health    # {"status":"ok","mode":"gateway"}
-curl http://127.0.0.1:8004/health    # evidence-service
-open http://127.0.0.1:8000/docs
-```
-
-### 4. Set up frontend
-
-**Terminal 2 — frontend:**
-
-```bash
-cd /path/to/forge          # repo root (where package.json lives)
+# Frontend (separate terminal, repo root)
 cp .env.example .env.local
-npm install
-npm run dev
+npm install && npm run dev
 ```
 
-`.env.local` must contain:
+Open `http://localhost:3000` — you land on `/auth/login`. This needs a
+Supabase project first; see
+[§20 Google OAuth configuration](#20-google-oauth-configuration) below. Full
+walkthrough with every failure mode: [`docs/development/README.md`](docs/development/README.md).
 
-```
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
-```
+## 13. Environment variables
 
-Open **http://localhost:3000**. Create a job with a file — it persists to Postgres (or Supabase) and object storage. The job walks Setup → Questions → Evidence → (Review) → Report. Answers on Questions appear as verified fields on Evidence. Review only appears when the backend reports a hold; otherwise the job goes straight to the report dashboard.
+Two files, copied from their `.example`:
 
-> **Important:** Without `.env.local` pointing at the gateway, the UI runs in **mock mode** (no live questions or evidence). Always set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`.
+- **`backend/.env`** (from `backend/.env.example`) — database, object
+  storage, LLM providers, and (at the bottom of the file) auth:
+  `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `INTERNAL_SERVICE_TOKEN`.
+- **`.env.local`** (repo root, from `.env.example`) — `NEXT_PUBLIC_API_BASE_URL`
+  and the two public Supabase variables, `NEXT_PUBLIC_SUPABASE_URL` /
+  `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 
----
+Full table with where to get each value:
+[`docs/authentication/README.md#required-environment-variables`](docs/authentication/README.md#required-environment-variables).
 
-## Run every day
+**Never commit `.env` or `.env.local`** — both are gitignored. `.env.example`
+files carry placeholders only, never real secrets.
 
-**Terminal 1 — backend:**
-
-```bash
-cd backend
-docker compose up -d
-source .venv/bin/activate
-./scripts/run-dev.sh
-```
-
-**Terminal 2 — frontend:**
-
-```bash
-npm run dev
-```
-
-After pulling new backend migrations:
+## 14. Database migrations
 
 ```bash
 cd backend && source .venv/bin/activate && alembic upgrade head
 ```
 
----
+12 migrations (`backend/alembic/versions/001`–`012`), one per schema change,
+newest being `012_create_user_profiles.py` (adds `user_profiles` and
+`projects.user_id` for auth). Run automatically on every Railway deploy via
+`scripts/start-prod.sh`; run manually after pulling new ones locally.
 
-## The workflow (frontend UX)
-
-The UI is a **guided, linear workflow**, not five equal tabs. A job is opened
-like a case file, answered, grounded in evidence, and lands on a report
-dashboard.
-
-```
-Jobs hub  →  New job  →  Questions  →  Evidence  →  [Review]  →  Report
-   /        /projects/new                            only if       dashboard
-                                                     holds exist
-```
-
-Every step of an active job shares one header:
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│ Job name · work type · deliverable      [≡ Context]  [Download]  │
-│ ● Setup ── ● Questions ── ○ Evidence ── ○ Report                 │
-├──────────────────────────────────────────────────────────────────┤
-│   MAIN STAGE — current step only, full width                     │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-### Routes
-
-| Step | Route | Purpose |
-| --- | --- | --- |
-| Hub | `/` | Job cards + filters + **Start new job** |
-| New job | `/projects/new` | Name, work type, deliverable, optional files |
-| Setup | `/projects/[id]/setup` | Read-only recap of how the job was opened; add more files |
-| Questions | `/projects/[id]/questions` | One question at a time |
-| Evidence | `/projects/[id]/evidence` | Uploads, web URLs, cited fields, re-scan |
-| Review | `/projects/[id]/review` | **Only when the backend reports holds** |
-| Report | `/projects/[id]/dashboard` | Charts, gaps, download — the hero screen |
-
-`/projects/[id]` no longer renders a page. It works out where the job actually
-stands and forwards there — a generated job opens its report, an unfinished one
-resumes at its first open question.
-
-### Review is conditional
-
-Review is inserted into the stepper when, and only when, the backend says a
-person has to decide something:
-
-- `project.pendingApprovalsCount > 0`, or
-- `project.conflictsCount > 0`, or
-- a review item is still `pending` / `unresolved`.
-
-A job that never raised a hold never sees the step. Once holds exist, the report
-is blocked until each one is decided, and the dashboard shows a **Needs review**
-banner linking back. A job whose holds were all resolved keeps the step visible
-as history. `/projects/[id]/review` still resolves for a clean job — it just
-forwards to the dashboard rather than showing an empty page.
-
-All of this is derived in `lib/workflow.ts`; nothing about it is stored.
-
-### The three-line menu
-
-The **Context** button (top right, every job step) opens a focus-trapped
-slide-over with three sections, so context never has to be hunted across tabs:
-
-1. **Your inputs** — setup fields, every typed answer, every uploaded file and
-   pasted URL, with timestamps.
-2. **Question history** — answered and skipped questions, each with its answer
-   and when it was settled.
-3. **Previous steps** — each stage with a one-line recap (`3 sources · 12 cited
-   fields`, `2 holds resolved`, `Generated 18 Aug`), navigable where reachable.
-
-### Report dashboard
-
-`/projects/[id]/dashboard` replaces both the old Overview and Outputs tabs:
-
-- **Executive summary** — pulled from the generated file via `fetchOutputPreview`.
-- **Download** — labelled by the artifact's extension (*PDF report*, *CSV
-  export*), plus **Print again** (`generateOutput`).
-- **Completeness** donut — cited vs withheld vs gaps. *Withheld* means the field
-  claims a value with nothing behind it; it is not the same as a gap.
-- **Established vs not established** — a publishable status **and** a citation.
-  A status on its own is not proof.
-- **Evidence coverage** — sources by kind, with your own answers counted as a
-  source in their own right.
-- **Review activity** — resolved vs pending by day. Hidden when no hold was ever
-  raised.
-- **New vs old** — for upgrade/replacement jobs. Pairs are recovered by prefix
-  (`existing_part_number` is the prior side of `part_number`); answers supply the
-  prior side too. A row only appears when **both** sides have a value, so a
-  half-filled pair never implies a change that was not shown.
-- **Gap list** — every field that will print as *not established*, each linking
-  back to Questions or Evidence depending on what would close it.
-- **QA notes** — from `output.qaNotes` when present.
-
-All of it is derived client-side in `lib/analytics.ts` from
-project / questions / attributes / reviews / outputs. **There is no analytics
-endpoint and v1 does not add one.** A chart that cannot be honestly derived
-renders an empty state instead of a fabricated shape.
-
-### Jobs hub
-
-A card grid with job name, work type, deliverable, % cited, status, file count,
-open issues and last-touched. Filter by **All / Open / Generated / Blocked**.
-Clicking a card resumes the job where it stalled; a generated job opens its
-report.
-
-### Old URLs
-
-| Old | Now |
-| --- | --- |
-| `/projects/[id]` (Overview) | Resume redirect to the correct step |
-| `/projects/[id]/outputs` | Redirect to `/projects/[id]/dashboard` |
-| `/projects/[id]/questions` | Unchanged (workflow step) |
-| `/projects/[id]/evidence` | Unchanged (workflow step) |
-| `/projects/[id]/review` | Unchanged, but forwards out when there is nothing to review |
-
-### Frontend files
-
-| File | Role |
-| --- | --- |
-| `lib/workflow.ts` | Step model, conditional Review, resume routing |
-| `lib/analytics.ts` | Chart/gap/comparison data from existing payloads |
-| `components/job/JobProvider.tsx` | Loads job data **once** per job, shares it down |
-| `components/job/JobShell.tsx` | Header + stepper + main stage |
-| `components/job/JobStepper.tsx` | Stepper, arrow-key nav, mobile collapse |
-| `components/job/JobContextMenu.tsx` | Three-line slide-over |
-| `components/dashboard/ReportDashboard.tsx` | The report hub |
-| `components/dashboard/Charts.tsx` | Recharts wrappers on the existing palette |
-| `components/jobs/JobCard.tsx` | Hub card |
-
-The backend contract is untouched — same `lib/api.ts` calls, same
-`lib/types.ts`, same hooks in `hooks/useProjectData.ts`. Existing components
-under `components/questions`, `components/evidence`, `components/review` and
-`components/outputs` are reused as-is. `components/ui/Tabs.tsx` was removed with
-the tab bar.
-
-> **`npm install` is required after pulling this change** — the dashboard adds
-> **Recharts** as a dependency.
-
-### Accessibility
-
-- Stepper: roving tabindex, arrow / Home / End keys, `aria-current="step"`,
-  unreachable steps announced as such.
-- Context menu: focus trapped while open, Esc closes, focus returns to the
-  trigger.
-- Charts: each has a caption and a visually hidden data table, so the numbers
-  are readable without seeing the picture.
-- Mobile: the stepper collapses to a progress bar with a step count, and the
-  menu drawer goes full width.
-
----
-
-## Mock mode (no backend)
-
-Leave `NEXT_PUBLIC_API_BASE_URL` unset in `.env.local` (or delete the file).
-Run `npm run dev` only — the UI uses seeded mock data from `lib/mock-data.ts`.
-
----
-
-## What's live today
-
-**M1–M8 are done.** Every step of the workflow is live against the real backend.
-
-| Feature | Status |
-| --- | --- |
-| Jobs hub — list/create/remove jobs | ✅ Live API (M1) |
-| Open a job — upload files | ✅ Live API (M2) |
-| Questions + completion score | ✅ Live API (M3 — hybrid engine, goal-aware) |
-| Evidence step — PDF + cited fields | ✅ Live API (M4 — synced with Questions) |
-| Evidence step — web page sources | ✅ Live API (**direct fetch** or paste HTML) |
-| Non-industrial jobs (e.g. techstack replacement) | ✅ Goal-only fields, scenario wording |
-| Optional LLM question wording | ✅ Gemini / Groq (rules fallback when off) |
-| Review step — conflicts, high-risk holds, approvals (conditional) | ✅ Live API (M5) |
-| Compatibility checks + BOM resolution | ✅ Live (M6 — internal, feeds Review) |
-| Nameplate photos as a cited source | ✅ Live (M7 — needs `OCR_PROVIDER`, off by default) |
-| Report dashboard — charts, print + download, QA gate | ✅ Live API (M8) |
-
-Every function in `lib/api.ts` is live: `listProjects`, `getProject`, `createProject`, `deleteProject`, `uploadDocument`, `addWebSource`, `listQuestions`, `answerQuestion`, `listAttributes`, `extractAttributes`, `listReviewItems`, `submitReviewDecision`, `listOutputs`, `generateOutput`, `outputDownloadUrl`.
-
-### Review (M5)
-
-Two sources disagreeing on a field, or a safety-critical field with no
-evidence, becomes a **hold** on the Review step. Nothing is auto-filled. A
-unit-only difference (285 PSI vs 19.65 bar) is normalized instead of asked
-about — but 285 PSI vs 287 PSI, and 24 VDC vs 24 VAC, stay holds.
-
-Decisions survive **Re-scan documents**: review items are keyed on
-(job, field), not on attribute ids, which evidence-service regenerates on every
-scan. Details: `backend/README.md` → **M5 — review-service**.
-
-### Compatibility and BOM (M6)
-
-Your answers on the Questions step are the **requirement**; the datasheet's cited
-value is the **rating**. Deterministic rules compare them — a valve rated 285
-PSI on a 300 PSI duty becomes a hold reading *"Does not meet requirement"*.
-Rules that cannot be decided from the sources (chemical compatibility) abstain
-instead of guessing. Jobs sharing a manufacturer and model family are linked as
-variants, which is what bulk propagation now follows. No step of its own — it
-feeds Review today and the report dashboard in M8. Details: `backend/README.md` → **M6**.
-
-### Nameplate photos (M7)
-
-Upload a photo of a nameplate and it becomes a cited source like any datasheet —
-**if** OCR is switched on. `OCR_PROVIDER` defaults to `off`, so the stack runs on
-a clean machine with no extra binaries; images are stored and simply read no
-facts rather than failing.
-
-A photo alone never produces a `known` fact — it lands as `unverified`, which
-makes a safety-critical field a hold. A photo that *agrees* with a datasheet
-confirms it; one that *disagrees* becomes a conflict naming both sources. OCR
-cleanup never repairs misread characters, because "fixing" `28S` to `285` would
-invent a rating. Details: `backend/README.md` → **M7**.
-
-### Printing (M8)
-
-**Print** on the report dashboard writes a real markdown file to object storage and
-offers it for download. It is built only from values that are both publishable
-**and cited** — an attribute claiming to be known with nothing behind it is
-withheld.
-
-Two kinds of QA result, and the difference matters:
-
-- **Blocked** — sources still disagree, or a hold is unanswered. Nothing is
-  printed; the dashboard shows exactly what to fix and there is no file to download.
-- **Printed with caveats** — gaps, abstained checks, or photo-only values. The
-  document is produced, and every caveat is written *into* it under **Not
-  established** and **QA notes**, so the reader sees what the operator saw.
-
-Details: `backend/README.md` → **M8**.
-
-Hosted DB/files: set `POSTGRES_*` and `OBJECT_STORAGE_*` in `backend/.env` (see **Switch to Supabase** in `backend/README.md`). Local Docker Postgres/MinIO still works.
-
-**Optional LLM** (contextual question text): add `LLM_PROVIDER=gemini`, `LLM_API_KEY`, and `LLM_MODEL=gemini-2.0-flash` to `backend/.env`. Without a key, rules + scenario templates still work. Restart backend after changing env.
-
-### Web sources (no Apify required)
-
-On the **Evidence** step you can add a manufacturer/catalog **URL**. ForgeData stores the page and cites labelled facts from it — same rules as PDFs (never invent; disagreements become `conflicting` for M5 Review).
-
-| Mode | Config | When to use |
-| --- | --- | --- |
-| **Direct fetch** (default) | Nothing — `WEB_FETCH_PROVIDER` unset or `direct` | Public HTML catalog pages |
-| **Paste HTML** | No API — expand “paste HTML” on the Evidence step | JS-heavy sites that block simple fetch |
-| **Apify** | `WEB_FETCH_PROVIDER=apify` + token/actor | **Not wired yet** — env placeholders only |
-| **Custom scraper** | `WEB_FETCH_PROVIDER=custom` + `WEB_FETCH_API_URL` | Your own fetch API |
-
-You do **not** need Apify credentials for the current build. If you created an Apify account, keep the token for later — ForgeData does not call it until `_fetch_apify` is implemented.
-
-Details: `backend/README.md` → **Web page sources**. Roadmap: `plan.md` → **M5 — review-service**.
-
----
-
-## Troubleshooting
-
-### `alembic`: `ModuleNotFoundError: No module named 'psycopg'`
-
-You are using **system Python**, not the venv.
+## 15. Testing
 
 ```bash
-cd backend
-source .venv/bin/activate
-which alembic   # must point to backend/.venv/bin/alembic
-alembic upgrade head
+# Backend (from backend/, venv active)
+pytest
+
+# Frontend (repo root)
+npm run typecheck && npm run lint && npm run build
 ```
 
-### Postgres: `connection refused` or `password authentication failed`
+~465 backend tests (unit + module), no frontend unit suite —
+`typecheck`/`lint`/`build` are the frontend gate. Full breakdown, what is and
+is not covered (the gateway's auth logic is not exercised by pytest — see
+why): [`docs/testing/README.md`](docs/testing/README.md).
 
-- Start Docker first: `colima start` or open Docker Desktop
-- Run from `backend/`: `docker compose up -d`
-- Use port **5433** in `backend/.env`:
-  ```
-  DATABASE_URL=postgresql+psycopg://forgedata:forgedata@localhost:5433/forgedata
-  ```
-- If port 5432 is taken, that is expected — use 5433
-
-### Frontend: `Internal Server Error` on localhost:3000
-
-- Do **not** add a `.babelrc` — Next.js uses SWC
-- If `node_modules` is corrupt: `rm -rf node_modules .next && npm install`
-- If port 3000 is busy: `lsof -ti :3000 | xargs kill -9`
-
-### Upload fails / MinIO errors
-
-```bash
-cd backend
-docker compose up -d
-docker compose ps
-```
-
-MinIO console: http://127.0.0.1:9001 — login `forgedata` / `forgedata`
-
-### Duplicate file upload (409)
-
-Same file content uploaded twice to one job returns **409** with a message.
-Retry with `intent=reupload` or `intent=replace` via `uploadDocument()` in `lib/api.ts`.
-
----
-
-## Project structure
+## 16. Deployment
 
 ```
-forge/
-├── app/                 Next.js pages (workflow routes)
-│   └── projects/[projectId]/
-│                        setup · questions · evidence · review · dashboard
-├── components/
-│   ├── job/             stepper, context menu, job shell/provider
-│   ├── dashboard/       report dashboard + charts
-│   └── ...              questions, evidence, review, outputs, ui
-├── lib/
-│   ├── types.ts         canonical schema (keep in sync with backend)
-│   ├── api.ts           mock/live seam
-│   ├── workflow.ts      step model + conditional Review
-│   └── analytics.ts     dashboard data, derived client-side
-├── backend/
-│   ├── gateway/         public API :8000
-│   ├── services/        project :8001, file :8002, question :8003,
-│   │                    evidence :8004, review :8005, relationship :8006,
-│   │                    vision :8007, generation :8008
-│   ├── shared/          schemas, DB models, question engine, record sync
-│   └── README.md        backend details
-├── plan.md              microservices build plan
-└── context.md           architecture + rules
+Frontend → Netlify
+Backend  → Railway (one container, 9 processes — see docs/deployment)
+Database/Auth/Storage → Supabase
 ```
 
----
+Full step-by-step, every required variable, and the production checklist:
+[`docs/deployment/README.md`](docs/deployment/README.md).
 
-## Scripts
+## 17. Netlify configuration
 
-```bash
-npm run dev        # frontend dev server (:3000)
-npm run build      # production build
-npm run typecheck  # tsc --noEmit
-npm run lint       # next lint
-```
+`netlify.toml` at the repo root: `npm run build`, publish `.next`,
+`@netlify/plugin-nextjs` (turns `middleware.ts` and the OAuth callback route
+into Netlify Edge Functions/Functions — do not set `output: "export"` in
+`next.config.js`, it disables both).
 
-Backend tests:
+Required env vars (Site settings → Environment variables):
+`NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 
-```bash
-cd backend && source .venv/bin/activate && pytest
-```
+## 18. Railway configuration
 
-181 tests — unit + module (see `backend/README.md` for breakdown).
+`backend/railway.json`: Nixpacks build, `bash scripts/start-prod.sh` start
+command, `/health` healthcheck. Set the service's root directory to
+`backend/`. Required env vars and the single-container trade-off are in
+[§16](#16-deployment) → [`docs/deployment/README.md`](docs/deployment/README.md).
 
-See **`backend/README.md`** for backend architecture, env vars, and API contract.
+## 19. Supabase configuration
+
+One project covers Auth always, and optionally Database + Storage too. Steps
+for all three: [`docs/deployment/README.md#3-supabase-configuration`](docs/deployment/README.md#3-supabase-configuration)
+and, for the full Postgres connection-string walkthrough,
+[`backend/README.md` → Switch to Supabase](backend/README.md#switch-to-supabase-postgres--storage).
+
+## 20. Google OAuth configuration
+
+Google Cloud Console → OAuth client → redirect URI is Supabase's own
+callback (`https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback`), then
+paste the client ID/secret into Supabase's Google provider settings, then add
+*ForgeData's* callback URLs (`http://localhost:3000/auth/callback` and your
+production URL) to Supabase's redirect allow-list. Full walkthrough:
+[`docs/authentication/README.md#google-oauth-setup-one-time-in-supabase--google-cloud`](docs/authentication/README.md#google-oauth-setup-one-time-in-supabase--google-cloud).
+
+## 21. Production checklist
+
+- [ ] Supabase: Google provider enabled, redirect URLs include the production domain
+- [ ] Railway: `SUPABASE_JWT_SECRET`, `INTERNAL_SERVICE_TOKEN` set (not left unset)
+- [ ] Railway: `CORS_ORIGINS` includes the production Netlify domain
+- [ ] Netlify: all 3 `NEXT_PUBLIC_*` variables set
+- [ ] Sign-in works end to end on the production URL; a second Google account cannot see the first's projects
+- [ ] `curl https://your-railway-domain/health` → `200`
+
+Full checklist: [`docs/deployment/README.md#production-checklist`](docs/deployment/README.md#production-checklist).
+
+## 22. Troubleshooting
+
+Common issues (migration errors, Postgres connection, sign-in loops, 401s,
+MinIO, Netlify/Railway-specific) with fixes:
+[`docs/development/README.md#troubleshooting`](docs/development/README.md#troubleshooting).
+
+## 23. Security considerations
+
+- **Auth fails closed at the gateway** — an unset `SUPABASE_JWT_SECRET`
+  refuses every request rather than silently letting traffic through
+  unauthenticated.
+- **No frontend secrets** — only `NEXT_PUBLIC_*` variables reach the
+  browser; the Supabase anon key can only reach Supabase Auth from this app,
+  never ForgeData's own data (which lives behind the gateway, not behind
+  Supabase's REST/RLS layer). There is no service-role key anywhere in this
+  codebase, frontend or backend.
+- **Backend never trusts a frontend-supplied user id** — the gateway derives
+  identity itself from a verified JWT; internal services only trust the
+  `X-Forwarded-User-Id` header the gateway attaches, and only after
+  confirming the request carries the shared `INTERNAL_SERVICE_TOKEN` (set
+  it before deploying — it fails open locally so the existing test suite
+  keeps working without a gateway in front of it, but that is a local-dev
+  concession, not a production posture).
+- **Project isolation** — every project-scoped route resolves the owning
+  project (directly or via a review/output/job id) and returns `404` — not
+  `403` — for anything the caller does not own, so a guessed id cannot even
+  confirm it exists.
+- **`.env`/`.env.local` are gitignored**, `.env.example` files carry
+  placeholders only. Verified no real secret is committed anywhere in this
+  repository as part of this work.
+- **CORS** is explicit-origin (not wildcarded), required because auth uses
+  credentialed requests.

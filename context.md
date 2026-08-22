@@ -261,8 +261,9 @@ The look is a precise, evidence-driven data console — not a marketing page.
 - **Rule:** monospace + uppercase micro-labels for structural signposting
   (`.label-caps`). Confidence is always a 5-segment meter, never a bare %.
 
-Follow `docs/design-notes.md` for the full token list and `docs/demo-data-notes.md`
-for what the seeded conflict/bulk-fix data is demonstrating.
+Follow `docs/architecture/design-notes.md` for the full token list and
+`docs/development/demo-data-notes.md` for what the seeded conflict/bulk-fix
+data is demonstrating.
 
 ## Quality floor
 

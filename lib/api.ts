@@ -20,6 +20,27 @@ import {
 import { simulateLatency } from "./utils";
 
 /**
+ * The Supabase access token for the current session, or undefined when
+ * signed out / auth is unconfigured / running server-side (there is no
+ * session to read there).
+ *
+ * Every write this app makes is user-scoped now — the gateway checks project
+ * ownership against this same token (see backend/gateway/auth.py) — so every
+ * request needs it, not just the ones a component thinks of as "protected".
+ */
+async function getAccessToken(): Promise<string | undefined> {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const { createClient } = await import("./supabase/client");
+    const supabase = createClient();
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Thin API client.
  *
  * If NEXT_PUBLIC_API_BASE_URL is set, every function below calls the real
@@ -315,11 +336,15 @@ async function http<T>(
   const isWrite = Boolean(rest.method && rest.method !== "GET");
   const ms = timeoutMs ?? (isWrite ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS);
   const { signal, done } = timeoutSignal(ms);
+  const token = await getAccessToken();
 
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       signal,
       ...rest,
     });
@@ -416,11 +441,13 @@ export async function deleteProject(id: string): Promise<void> {
   }
   invalidateApi("GET:/api/projects");
   const { signal, done } = timeoutSignal(READ_TIMEOUT_MS);
+  const token = await getAccessToken();
 
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api/projects/${id}`, {
       method: "DELETE",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       signal,
     });
   } catch (err) {
@@ -475,12 +502,14 @@ function xhrUpload(
   url: string,
   form: FormData,
   onProgress?: (percent: number | undefined) => void,
-  timeoutMs = WRITE_TIMEOUT_MS
+  timeoutMs = WRITE_TIMEOUT_MS,
+  token?: string
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.timeout = timeoutMs;
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
     xhr.upload.onprogress = (event) => {
       if (!onProgress) return;
@@ -526,11 +555,14 @@ export async function uploadDocument(
   const form = new FormData();
   form.append("file", file);
   const query = intent ? `?intent=${intent}` : "";
+  const token = await getAccessToken();
 
   const { status, body } = await xhrUpload(
     `${API_BASE}/api/projects/${projectId}/files${query}`,
     form,
-    onProgress
+    onProgress,
+    WRITE_TIMEOUT_MS,
+    token
   );
 
   if (status === 409) {
@@ -640,12 +672,16 @@ export async function addWebSource(
   }
   const query = intent ? `?intent=${intent}` : "";
   const { signal, done } = timeoutSignal(WRITE_TIMEOUT_MS);
+  const token = await getAccessToken();
 
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api/projects/${projectId}/sources${query}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ url: input.url, html: input.html || undefined }),
       signal,
     });
@@ -861,9 +897,13 @@ export async function downloadOutput(output: OutputArtifact): Promise<void> {
   if (USE_MOCK || !output.downloadUrl) return;
 
   const { signal, done } = timeoutSignal(WRITE_TIMEOUT_MS);
+  const token = await getAccessToken();
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${output.downloadUrl}`, { signal });
+    res = await fetch(`${API_BASE}${output.downloadUrl}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      signal,
+    });
   } catch (err) {
     throw asApiError(err, `download ${output.filename}`, signal.aborted);
   } finally {

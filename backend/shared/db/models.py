@@ -18,10 +18,40 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from shared.db.base import Base
 
 
+class UserProfileRow(Base):
+    """One row per Supabase Auth user, created/refreshed on first authenticated
+    request (see `gateway/auth.py:ensure_user_profile`) — never written from
+    frontend-supplied data directly, only from a verified JWT's claims."""
+
+    __tablename__ = "user_profiles"
+
+    # The Supabase user id (JWT `sub`) — not a locally generated id, so a
+    # profile is always addressable by the same value the token carries.
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class ProjectRow(Base):
     __tablename__ = "projects"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    # Nullable on purpose: projects created before auth existed have no owner.
+    # They stay reachable by any authenticated user (a legacy/shared state,
+    # not a security hole — see docs/authentication) rather than becoming
+    # orphaned; every project created from here on is stamped with an owner
+    # and isolated from every other user. ON DELETE SET NULL rather than
+    # CASCADE — removing a profile must not silently delete someone's jobs.
+    user_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("user_profiles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     goal: Mapped[str] = mapped_column(String(64), nullable=False)
     category: Mapped[str] = mapped_column(String(255), nullable=False)

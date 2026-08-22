@@ -1,0 +1,19 @@
+# Netlify build config for the Next.js (App Router) frontend.
+#
+# The Next.js Runtime plugin is what makes this work at all: it converts
+# middleware.ts (route protection) and the app/auth/callback route handler
+# (OAuth) into Netlify Edge Functions / Functions automatically. Do NOT set
+# `output: "export"` in next.config.js — that disables both and the auth flow
+# stops working. See docs/deployment/README.md for the required environment
+# variables (Site settings → Environment variables in the Netlify UI, not
+# committed here).
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"

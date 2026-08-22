@@ -1,15 +1,17 @@
 import logging
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from services.generation_service.config import settings
 from services.generation_service.routers import outputs
+from shared.auth import require_internal_caller, warn_if_internal_auth_disabled
 from shared.db.session import configure_engine, get_session_factory
 from shared.jobs_router import router as jobs_router
 from shared.task_jobs import reap_stale_jobs
 
 configure_engine(settings.database_url)
+warn_if_internal_auth_disabled("generation-service", settings.internal_service_token)
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +25,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(outputs.router)
+
+def _require_internal(request: Request) -> None:
+    require_internal_caller(request, settings.internal_service_token)
 
 
-app.include_router(jobs_router)
+app.include_router(outputs.router, dependencies=[Depends(_require_internal)])
+
+
+app.include_router(jobs_router, dependencies=[Depends(_require_internal)])
 
 
 @app.on_event("startup")

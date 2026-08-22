@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     llm_provider: str = shared_settings.llm_provider
     llm_api_key: str | None = shared_settings.llm_api_key
     llm_model: str | None = shared_settings.llm_model
+    internal_service_token: str | None = shared_settings.internal_service_token
 
 
 settings = Settings()
@@ -19,3 +20,4 @@ settings.database_url = shared_settings.database_url
 settings.llm_provider = shared_settings.llm_provider
 settings.llm_api_key = shared_settings.llm_api_key
 settings.llm_model = shared_settings.llm_model
+settings.internal_service_token = shared_settings.internal_service_token

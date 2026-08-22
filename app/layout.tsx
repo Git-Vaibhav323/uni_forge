@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import "./globals.css";
 import { AppShell } from "@/components/layout/AppShell";
+import { AuthProvider } from "@/components/auth/AuthProvider";
 import { GlobalProgressBar } from "@/components/layout/GlobalProgressBar";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { ThemeProvider, THEME_INIT_SCRIPT } from "@/components/theme/ThemeProvider";
@@ -27,16 +28,18 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider>
-          <ToastProvider>
-            {/* useSearchParams inside the bar opts the tree into CSR without
-                a boundary; this keeps the rest of the app statically rendered. */}
-            <Suspense fallback={null}>
-              <GlobalProgressBar />
-            </Suspense>
-            <AppShell>
-              <PageTransition>{children}</PageTransition>
-            </AppShell>
-          </ToastProvider>
+          <AuthProvider>
+            <ToastProvider>
+              {/* useSearchParams inside the bar opts the tree into CSR without
+                  a boundary; this keeps the rest of the app statically rendered. */}
+              <Suspense fallback={null}>
+                <GlobalProgressBar />
+              </Suspense>
+              <AppShell>
+                <PageTransition>{children}</PageTransition>
+              </AppShell>
+            </ToastProvider>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

@@ -49,6 +49,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setDrawerOpen(false);
   }, [pathname]);
 
+  // The auth pages (login, OAuth callback) are the one place in the app with
+  // no session yet — there is nothing in the nav rail or top bar that makes
+  // sense to show someone who is not signed in, so they render standalone.
+  const isAuthRoute = pathname?.startsWith("/auth") ?? false;
+
   // Escape closes; Tab is trapped inside while it is open.
   useEffect(() => {
     if (!drawerOpen) return;

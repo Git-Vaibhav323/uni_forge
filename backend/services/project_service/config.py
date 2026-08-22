@@ -11,7 +11,9 @@ class Settings(BaseSettings):
     database_url: str = shared_settings.database_url
     postgres_host: str | None = None
     postgres_password: str | None = None
+    internal_service_token: str | None = shared_settings.internal_service_token
 
 
 settings = Settings()
 settings.database_url = shared_settings.database_url
+settings.internal_service_token = shared_settings.internal_service_token

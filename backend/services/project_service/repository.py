@@ -45,27 +45,40 @@ def row_to_project(row: ProjectRow, documents=None) -> Project:
     )
 
 
-def list_projects(db: Session) -> list[Project]:
-    rows = db.scalars(select(ProjectRow).order_by(ProjectRow.created_at.desc())).all()
+def list_projects(db: Session, user_id: str | None) -> list[Project]:
+    # A project with no owner predates auth and stays visible to everyone —
+    # see the comment on ProjectRow.user_id. This is the gateway's own
+    # ownership check re-derived here as defense in depth: the gateway
+    # already filters what a client can reach, but this service must not
+    # blindly trust that nothing reaches it another way.
+    query = select(ProjectRow).order_by(ProjectRow.created_at.desc())
+    if user_id is not None:
+        query = query.where((ProjectRow.user_id == user_id) | (ProjectRow.user_id.is_(None)))
+    rows = db.scalars(query).all()
     if not rows:
         return []
     doc_map = list_documents_grouped(db, [row.id for row in rows])
     return [row_to_project(row, doc_map.get(row.id, [])) for row in rows]
 
 
-def get_project(db: Session, project_id: str) -> Project | None:
+def _owns(row: ProjectRow, user_id: str | None) -> bool:
+    return row.user_id is None or row.user_id == user_id
+
+
+def get_project(db: Session, project_id: str, user_id: str | None) -> Project | None:
     row = db.get(ProjectRow, project_id)
-    if row is None:
+    if row is None or not _owns(row, user_id):
         return None
     return row_to_project(row, list_documents_for_project(db, project_id))
 
 
-def create_project(db: Session, payload: ProjectCreateInput) -> Project:
+def create_project(db: Session, payload: ProjectCreateInput, user_id: str | None) -> Project:
     now = datetime.now(timezone.utc)
     specs = required_fields(payload.goal.value, payload.category)
     completion, blocking = score_answers(specs, {})
     row = ProjectRow(
         id=generate_project_id(),
+        user_id=user_id,
         name=payload.name,
         goal=payload.goal.value,
         category=payload.category,
@@ -87,9 +100,9 @@ def project_exists(db: Session, project_id: str) -> bool:
     return db.get(ProjectRow, project_id) is not None
 
 
-def delete_project(db: Session, project_id: str) -> bool:
+def delete_project(db: Session, project_id: str, user_id: str | None) -> bool:
     row = db.get(ProjectRow, project_id)
-    if row is None:
+    if row is None or not _owns(row, user_id):
         return False
 
     storage_keys = list(

@@ -9,7 +9,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     cors_origins: str = "http://localhost:3000"
     database_url: str = shared_settings.database_url
+    internal_service_token: str | None = shared_settings.internal_service_token
 
 
 settings = Settings()
 settings.database_url = shared_settings.database_url
+settings.internal_service_token = shared_settings.internal_service_token

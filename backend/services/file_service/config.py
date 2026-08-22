@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     web_fetch_api_url: str | None = None
     web_fetch_api_key: str | None = None
 
+    internal_service_token: str | None = shared_settings.internal_service_token
+
 
 settings = Settings()
 settings.database_url = shared_settings.database_url
+settings.internal_service_token = shared_settings.internal_service_token

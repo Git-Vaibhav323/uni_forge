@@ -49,6 +49,21 @@ class Settings(BaseSettings):
     ocr_api_key: str | None = None
     tesseract_cmd: str | None = None
 
+    # --- Auth (Supabase Auth + Google OAuth) — see shared/auth.py ---
+    # The gateway is the only service that verifies the Supabase JWT and the
+    # only one a client can reach directly; everything behind it trusts the
+    # gateway's identity headers, gated by INTERNAL_SERVICE_TOKEN below.
+    supabase_url: str | None = None
+    # Project Settings → API → JWT Secret (Legacy). Verifies the HS256 access
+    # token Supabase issues on login — no network call needed per request.
+    supabase_jwt_secret: str | None = None
+    # Shared secret the gateway stamps on every request it forwards
+    # (X-Internal-Auth) and every other service checks before trusting the
+    # X-Forwarded-User-Id header the gateway also sets. Without this, a
+    # service reachable directly (misconfigured network) would accept a
+    # spoofed user id from anyone who can reach it — this closes that gap.
+    internal_service_token: str | None = None
+
     @model_validator(mode="after")
     def apply_supabase_parts(self):
         if self.postgres_host and self.postgres_password:

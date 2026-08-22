@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = shared_settings.openrouter_api_key
     openrouter_model: str | None = shared_settings.openrouter_model
 
+    internal_service_token: str | None = shared_settings.internal_service_token
+
 
 settings = Settings()
 settings.database_url = shared_settings.database_url
@@ -34,3 +36,4 @@ settings.gemini_api_key = shared_settings.gemini_api_key
 settings.gemini_model = shared_settings.gemini_model
 settings.openrouter_api_key = shared_settings.openrouter_api_key
 settings.openrouter_model = shared_settings.openrouter_model
+settings.internal_service_token = shared_settings.internal_service_token
