@@ -23,11 +23,13 @@ class Settings(BaseSettings):
     # (see gateway/auth.py) rather than round-tripping to project-service for
     # every proxied call.
     database_url: str = shared_settings.database_url
+    supabase_url: str | None = shared_settings.supabase_url
     supabase_jwt_secret: str | None = shared_settings.supabase_jwt_secret
     internal_service_token: str | None = shared_settings.internal_service_token
 
 
 settings = Settings()
 settings.database_url = shared_settings.database_url
+settings.supabase_url = shared_settings.supabase_url
 settings.supabase_jwt_secret = shared_settings.supabase_jwt_secret
 settings.internal_service_token = shared_settings.internal_service_token

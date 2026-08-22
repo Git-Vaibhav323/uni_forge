@@ -69,7 +69,7 @@ def require_user(request: Request, db: Session = Depends(get_db)) -> SupabaseUse
     if not token:
         raise HTTPException(status_code=401, detail="Sign in to continue")
     try:
-        user = decode_supabase_jwt(token, settings.supabase_jwt_secret or "")
+        user = decode_supabase_jwt(token, settings.supabase_jwt_secret or "", settings.supabase_url)
     except AuthError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 

@@ -30,14 +30,25 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import lru_cache
 
 import jwt
 from fastapi import HTTPException, Request
+from jwt import PyJWKClient
 
 logger = logging.getLogger(__name__)
 
 # Supabase stamps this on every access token it issues.
 _EXPECTED_AUDIENCE = "authenticated"
+
+# Supabase projects that have rotated to the new JWT Signing Keys (ECC/RSA)
+# sign access tokens asymmetrically instead of with the legacy HS256 shared
+# secret — those need the public key fetched from this well-known endpoint
+# rather than a local secret. One client per process, cached by kid.
+@lru_cache(maxsize=8)
+def _jwks_client(supabase_url: str) -> PyJWKClient:
+    jwks_url = f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+    return PyJWKClient(jwks_url, cache_keys=True)
 
 INTERNAL_AUTH_HEADER = "x-internal-auth"
 FORWARDED_USER_ID_HEADER = "x-forwarded-user-id"
@@ -60,23 +71,49 @@ class AuthError(Exception):
     """A request could not be authenticated. Callers turn this into a 401."""
 
 
-def decode_supabase_jwt(token: str, secret: str) -> SupabaseUser:
+def decode_supabase_jwt(token: str, secret: str, supabase_url: str | None = None) -> SupabaseUser:
     """Verify a Supabase-issued access token and read the identity off it.
 
-    Supabase signs access tokens HS256 with the project's JWT secret (Project
-    Settings → API → JWT Secret (Legacy)) — verifying locally needs no network
-    call per request, unlike hitting Supabase's `/auth/v1/user` endpoint.
+    Two signing schemes exist depending on whether the Supabase project has
+    rotated to the newer JWT Signing Keys:
+
+    - Legacy HS256, signed with the project's JWT secret (Project Settings →
+      API → JWT Secret (Legacy)) — verified locally against `secret`, no
+      network call per request.
+    - New asymmetric keys (ES256/RS256) — verified against the public key
+      published at `{SUPABASE_URL}/auth/v1/.well-known/jwks.json`, fetched
+      once per key id and cached (`PyJWKClient`).
+
+    Which one applies is read off the token's own header, so both schemes
+    keep working across a project's key rotation without a config flag.
     """
-    if not secret:
-        raise AuthError("Auth is not configured on this server")
     try:
-        payload = jwt.decode(
-            token,
-            secret,
-            algorithms=["HS256"],
-            audience=_EXPECTED_AUDIENCE,
-            options={"require": ["exp", "sub"]},
-        )
+        alg = jwt.get_unverified_header(token).get("alg")
+    except jwt.PyJWTError as exc:
+        raise AuthError(f"Invalid or expired session ({exc})") from exc
+
+    try:
+        if alg == "HS256":
+            if not secret:
+                raise AuthError("Auth is not configured on this server")
+            payload = jwt.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                audience=_EXPECTED_AUDIENCE,
+                options={"require": ["exp", "sub"]},
+            )
+        else:
+            if not supabase_url:
+                raise AuthError("Auth is not configured on this server")
+            signing_key = _jwks_client(supabase_url).get_signing_key_from_jwt(token)
+            payload = jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=["ES256", "RS256"],
+                audience=_EXPECTED_AUDIENCE,
+                options={"require": ["exp", "sub"]},
+            )
     except jwt.PyJWTError as exc:
         raise AuthError(f"Invalid or expired session ({exc})") from exc
 
