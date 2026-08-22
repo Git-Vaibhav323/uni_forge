@@ -51,8 +51,15 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
-    # Next.dev hops to 3001/3002 when 3000 is busy; 127.0.0.1 is a different origin.
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    # Next.dev hops to 3001/3002 when 3000 is busy; 127.0.0.1 is a different
+    # origin. Dev-only: in production this would let any locally-run page on
+    # the visitor's own machine make credentialed requests to this API, which
+    # CORS_ORIGINS (an explicit allow-list) is what should govern instead.
+    allow_origin_regex=(
+        r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
+        if settings.app_env == "development"
+        else None
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

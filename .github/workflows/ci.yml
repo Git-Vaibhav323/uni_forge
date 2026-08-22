@@ -1,0 +1,58 @@
+name: CI
+
+# Reproducibility check on every push/PR: install deps, run tests, build the
+# frontend, validate the backend imports cleanly. Does NOT deploy anything —
+# Netlify/Railway build from their own triggers per docs/deployment/README.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Build
+        run: npm run build
+        env:
+          # Placeholder values so `next build` can inline NEXT_PUBLIC_* vars —
+          # these are not real credentials and are never used at runtime here.
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Validate every service imports cleanly
+        run: |
+          python -c "import gateway.main"
+          python -c "import services.project_service.main"
+          python -c "import services.file_service.main"
+          python -c "import services.question_service.main"
+          python -c "import services.evidence_service.main"
+          python -c "import services.review_service.main"
+          python -c "import services.relationship_service.main"
+          python -c "import services.vision_service.main"
+          python -c "import services.generation_service.main"
+      - name: Run tests (in-memory SQLite, no real DB needed)
+        run: python -m pytest -q

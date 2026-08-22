@@ -402,4 +402,26 @@ object storage, Netlify/Railway-specific) with fixes:
   placeholders only. Verified no real secret is committed anywhere in this
   repository as part of this work.
 - **CORS** is explicit-origin (not wildcarded), required because auth uses
-  credentialed requests.
+  credentialed requests. The `localhost`/`127.0.0.1` regex allowance is now
+  gated to `APP_ENV=development` (`gateway/main.py`) — previously unconditional,
+  which would have let any locally-run page make credentialed requests to a
+  deployed production API.
+- **Next.js patched to 14.2.35** — the previously pinned 14.2.5 carried a
+  critical Authorization Bypass in Middleware CVE (`GHSA-f82v-jwr5-mffw`),
+  directly relevant since this app added middleware-based auth. Same
+  minor-version line, verified with a clean typecheck/lint/build afterward.
+  Several lower-severity advisories remain that only resolve on Next 15/16 —
+  a major-version jump, deliberately out of scope here (stability over
+  modernization); `npm audit` documents the rest.
+- **Known risk, not yet resolved**: 9 backend processes (+ the gateway, which
+  also opens its own pool for ownership checks) each default to
+  `pool_size=5, max_overflow=5` (`shared/db/session.py`) against Supabase's
+  session-mode pooler, which caps at **15** total concurrent clients
+  project-wide. Under concurrent load this can exhaust the pool (observed
+  directly during this audit — `EMAXCONNSESSION`). Session mode itself is
+  required (not the 6543 transaction pooler) because Alembic's migration
+  step needs it. Fixing this properly needs a decision the deployment plan
+  should make: shrink `pool_size`/`max_overflow` per service (reduces
+  concurrency headroom) or give the runtime app connections their own
+  transaction-mode `DATABASE_URL` distinct from the one Alembic uses for
+  migrations.
