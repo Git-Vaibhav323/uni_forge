@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LogOut } from "lucide-react";
+import { LogIn, LogOut } from "lucide-react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +24,7 @@ export function UserMenu({
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname() ?? "/";
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -50,7 +53,27 @@ export function UserMenu({
     );
   }
 
-  if (!user) return null;
+  // Signed out: the sidebar's only route back into `/auth/login` — without
+  // this the app had a sign-out control but no way to reach sign-in short of
+  // typing the URL, once middleware/AuthProvider are actually configured.
+  if (!user) {
+    return (
+      <Link
+        href={`/auth/login?next=${encodeURIComponent(pathname)}`}
+        title={collapsed ? "Sign in" : undefined}
+        className={cn(
+          "flex items-center gap-2 rounded-md px-1 py-1 text-[12px] font-medium text-muted",
+          "transition-colors duration-micro hover:bg-hover hover:text-ink",
+          collapsed && "justify-center px-0"
+        )}
+      >
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-line text-faint">
+          <LogIn size={13} />
+        </span>
+        {!collapsed && <span>Sign in</span>}
+      </Link>
+    );
+  }
 
   const name = displayName(user);
   const initial = name.charAt(0).toUpperCase();

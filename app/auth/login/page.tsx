@@ -63,7 +63,7 @@ export default function LoginPage() {
         </div>
 
         <div className="glass-panel rounded-xl px-6 py-7">
-          <h1 className="text-center text-[16px] font-semibold text-ink">
+          <h1 className="text-center text-[19px] text-ink">
             Sign in to continue
           </h1>
           <p className="mt-1.5 text-center text-[13px] leading-relaxed text-muted">

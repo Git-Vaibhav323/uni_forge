@@ -74,7 +74,7 @@ export function ConfirmDialog({
         aria-describedby="confirm-dialog-description"
         className="relative w-full max-w-sm animate-scale-in rounded-md border border-line-strong bg-surface-elevated p-4 shadow-overlay"
       >
-        <h2 id="confirm-dialog-title" className="text-[14px] font-semibold text-primary">
+        <h2 id="confirm-dialog-title" className="text-[17px] text-primary">
           {title}
         </h2>
         <p id="confirm-dialog-description" className="mt-1.5 text-[13px] leading-relaxed text-secondary">

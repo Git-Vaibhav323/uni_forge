@@ -112,7 +112,7 @@ export default function JobsHubPage() {
     >
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.015em] text-doc-ink">
+          <h1 className="text-[28px] tracking-[-0.01em] text-doc-ink">
             Jobs on this desk
           </h1>
           <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-doc-ink/60">

@@ -4,7 +4,7 @@ import { apiMode } from "@/lib/api";
 export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-2xl px-6 py-6">
-      <h1 className="mb-1 text-[17px] font-semibold">Connection</h1>
+      <h1 className="mb-1 text-[20px]">Connection</h1>
       <p className="mb-5 text-[12px] text-muted">
         This desk talks to a FastAPI service when you point it at one. Until
         then it reads a local mock drawer.

@@ -45,7 +45,7 @@ export function JobHeader({
           >
             <ChevronLeft size={12} /> All jobs
           </Link>
-          <h1 className="truncate text-[17px] font-semibold">{project.name}</h1>
+          <h1 className="truncate text-[20px]">{project.name}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-faint">
             <span className="capitalize">
               {project.category.replace(/_/g, " ")}

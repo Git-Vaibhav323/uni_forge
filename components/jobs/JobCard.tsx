@@ -135,7 +135,7 @@ export function JobCard({
 
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate text-[15px] font-semibold leading-snug tracking-[-0.01em] text-doc-ink">
+            <h2 className="truncate text-[17px] leading-snug tracking-[-0.005em] text-doc-ink">
               <Link
                 href={hubResumeHref(project)}
                 prefetch

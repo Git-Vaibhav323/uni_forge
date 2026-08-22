@@ -88,6 +88,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen, closeDrawer]);
 
+  // Computed above (before any early return) so every hook in this component
+  // still runs in the same order on every render, auth route or not.
+  if (isAuthRoute) {
+    return <>{children}</>;
+  }
+
   return (
     <div className="flex min-h-screen">
       <div className="hidden lg:block">

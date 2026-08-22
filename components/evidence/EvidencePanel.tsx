@@ -32,7 +32,7 @@ export function EvidencePanel({ attribute }: { attribute: Attribute | undefined 
   return (
     <div key={attribute.id} className="animate-fade-rise">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-[13px] font-semibold capitalize">
+        <h3 className="text-[16px] capitalize">
           {attribute.name.replace(/_/g, " ")}
         </h3>
         <FieldStatusBadge status={attribute.status} />

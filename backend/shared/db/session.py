@@ -51,6 +51,14 @@ def configure_engine(database_url: str) -> None:
                     "keepalives_idle": 30,
                     "keepalives_interval": 10,
                     "keepalives_count": 3,
+                    # Required for Supabase's transaction-mode pooler
+                    # (PgBouncer): a named server-side prepared statement
+                    # from one client can get reused against a different
+                    # client's transaction on the next pooled connection,
+                    # since PgBouncer hands out the underlying Postgres
+                    # connection to whichever client is next in line — not
+                    # optional to disable, it silently misbehaves otherwise.
+                    "prepare_threshold": None,
                 },
             }
         )
