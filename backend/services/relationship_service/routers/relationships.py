@@ -11,7 +11,7 @@ from shared.db.session import get_session_factory
 from shared.schemas import RelationshipView
 
 # Internal API (M6). Not proxied through the gateway yet — generation-service
-# (M8) is the intended caller. See plan.md → "M6 — relationship-service".
+# (M8) is the intended caller. See backend/README.md → relationship-service.
 router = APIRouter(prefix="/api/projects", tags=["relationships"])
 
 

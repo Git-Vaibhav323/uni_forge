@@ -73,7 +73,7 @@ def main():
         print(f"gateway health: {h.status_code} {h.text[:200]}")
     except requests.RequestException as e:
         print(f"Can't reach gateway at {args.base_url}: {e}")
-        print("Is docker compose up and run-dev.sh running? See README.md.")
+        print("Is run-dev.sh running? See README.md.")
         sys.exit(1)
 
     created = {}

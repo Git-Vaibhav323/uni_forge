@@ -10,30 +10,35 @@ service-by-service detail see [`backend/README.md`](../../backend/README.md).
 | --- | --- | --- |
 | Node.js | 18+ | Frontend |
 | Python | 3.12+ | Backend venv — not 3.14 (deps not yet supported) |
-| Docker | Colima or Docker Desktop | Optional if you use Supabase for Postgres + Storage; otherwise local Postgres + MinIO |
-| A Supabase project | — | Required for sign-in — see [authentication](../authentication/README.md#google-oauth-setup-one-time-in-supabase--google-cloud) |
+| A Supabase project | — | Required — provides Postgres, object storage, and sign-in. See [authentication](../authentication/README.md#google-oauth-setup-one-time-in-supabase--google-cloud) |
 
-## 1. Infrastructure
+## 1. Configuration
+
+Postgres, object storage, and auth are all Supabase, so there is no local
+infrastructure to start:
 
 ```bash
 cd backend
 cp .env.example .env
-docker compose up -d
-docker compose ps    # postgres + minio should be running/healthy
 ```
 
-Postgres runs on host port **5433** (not 5432) to avoid clashing with a local
-Postgres install or Colima.
+Fill in the `POSTGRES_*`, `OBJECT_STORAGE_*`, and `SUPABASE_*` values from
+your Supabase project — the table in
+[`backend/README.md`](../../backend/README.md) → **Step 1** says where each
+one lives in the dashboard.
 
-Using Supabase for Postgres/Storage instead of local Docker? See
-`backend/README.md` → **Switch to Supabase**.
+Use the **session pooler** host (`aws-0-<region>.pooler.supabase.com`), not
+`db.<ref>.supabase.co` — the latter is IPv6-only and hangs on networks
+without IPv6.
 
 ## 2. Backend environment
 
 Fill in `backend/.env` (copied from `.env.example` above):
 
-- **Database**: local Docker default works as-is, or set `POSTGRES_*`/`DATABASE_URL` for Supabase.
-- **Object storage**: local MinIO default works as-is, or set `OBJECT_STORAGE_*` for Supabase Storage.
+- **Database** (required): `POSTGRES_HOST`/`PORT`/`DB`/`USER`/`PASSWORD` from
+  Supabase → Database → Connection pooling (session pooler).
+- **Object storage** (required): `OBJECT_STORAGE_*` from Supabase → Storage →
+  S3 connection. The bucket must already exist.
 - **Auth** (required for sign-in to work): `SUPABASE_URL`, `SUPABASE_JWT_SECRET`,
   `INTERNAL_SERVICE_TOKEN` — see [authentication](../authentication/README.md#required-environment-variables).
   The app boots without these, but every API call will `401`.
@@ -63,7 +68,7 @@ python --version # → Python 3.12.x
 ```bash
 cd backend
 source .venv/bin/activate
-./scripts/run-dev.sh               # Windows: .\scripts\run-dev.ps1
+./scripts/run-dev.sh               # Windows: .\scripts\run-dev-detached.ps1
 ```
 
 Starts the gateway (:8000) and all 8 internal services (:8001–:8008) with
@@ -111,7 +116,7 @@ seed data demonstrates.
 ## Everyday startup
 
 ```bash
-cd backend && docker compose up -d && source .venv/bin/activate && ./scripts/run-dev.sh
+cd backend && source .venv/bin/activate && ./scripts/run-dev.sh
 ```
 
 ```bash
@@ -142,10 +147,13 @@ itself. There is no dedicated gateway test suite — the gateway's own
 JWT-verification and ownership logic is exercised through the running app,
 not pytest, since it depends on a real Supabase-issued token.
 
-Postgres-backed test run (optional, closer to production):
+Tests default to in-memory SQLite, so they need no database of their own. To
+run them against Postgres instead (closer to production), point
+`TEST_DATABASE_URL` at a scratch database — never the one holding real data,
+since the suite creates and drops tables:
 
 ```bash
-TEST_DATABASE_URL=postgresql+psycopg://forgedata:forgedata@localhost:5433/forgedata pytest
+TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/scratch_db pytest
 ```
 
 **Frontend**:
@@ -170,11 +178,12 @@ source .venv/bin/activate
 which alembic   # must point to backend/.venv/bin/alembic
 ```
 
-### Postgres: connection refused / password authentication failed
+### Postgres: connection refused / times out / password authentication failed
 
-- Start Docker: `colima start` or open Docker Desktop
-- `cd backend && docker compose up -d`
-- Confirm port **5433** in `backend/.env`, not 5432
+- Use the **session pooler** host, not `db.<ref>.supabase.co` (IPv6-only)
+- Do not percent-encode `POSTGRES_PASSWORD` — it is passed as a discrete
+  connection parameter, so `%` and `!` are taken literally
+- Confirm `POSTGRES_USER` is the full `postgres.<project-ref>` form
 
 ### Frontend redirects to `/auth/login` in a loop, or 500s on every page
 
@@ -197,13 +206,13 @@ The redirect URL is not on Supabase's allow-list. Add
 Authentication → URL Configuration → Redirect URLs in the Supabase
 dashboard.
 
-### Upload fails / MinIO errors
+### Upload fails / object storage errors
 
-```bash
-cd backend && docker compose up -d && docker compose ps
-```
-
-MinIO console: `http://127.0.0.1:9001` (`forgedata` / `forgedata`).
+Check `backend/.env` has every `OBJECT_STORAGE_*` value from `.env.example`,
+that `OBJECT_STORAGE_SECURE=true`, and that the bucket named in
+`OBJECT_STORAGE_BUCKET` exists under Supabase → Storage. The endpoint is the
+S3-compatible one (`https://<ref>.storage.supabase.co/storage/v1/s3`), and
+`OBJECT_STORAGE_REGION` must match the project's region.
 
 ### `Internal Server Error` on `localhost:3000`
 

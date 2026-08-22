@@ -5,7 +5,7 @@ only talks to the gateway; it proxies to internal services.
 
 ```
 Frontend → gateway :8000 → project-service  :8001  (jobs CRUD)
-                         → file-service     :8002  (uploads + MinIO)
+                         → file-service     :8002  (uploads + object storage)
                          → question-service :8003  (hybrid question engine)
                          → evidence-service :8004  (cited attributes + sync)
                          → review-service   :8005  (conflict / high-risk holds)
@@ -26,41 +26,36 @@ deprecated `app/main.py` monolith and `app/routers/` were removed in M8.
 ## Prerequisites
 
 - **Python 3.12+** (not 3.14 — pinned deps fail on 3.14)
-- **Docker** (Colima or Docker Desktop) for Postgres + MinIO
+- **A Supabase project** — provides Postgres, object storage, and auth
 - All commands below assume you are in **`backend/`** with the venv activated
 
 ---
 
 ## First-time setup (step by step)
 
-### Step 1 — Docker infrastructure
+### Step 1 — Configure Supabase
+
+Postgres, object storage, and auth are all Supabase — there is no local
+infrastructure to start.
 
 ```bash
 cd backend
 cp .env.example .env
-docker compose up -d
 ```
 
-Wait until both containers are up:
+Fill in `.env` from your Supabase project (Project Settings → API, and
+Database → Connection string):
+
+| Setting | Where it comes from |
+| --- | --- |
+| `POSTGRES_HOST` / `USER` / `PASSWORD` | Database → Connection pooling (session pooler, IPv4) |
+| `OBJECT_STORAGE_*` | Storage → S3 connection |
+| `SUPABASE_URL`, `SUPABASE_JWT_SECRET` | Project Settings → API (see [auth docs](../docs/authentication/README.md)) |
+
+Verify the database is reachable:
 
 ```bash
-docker compose ps
-```
-
-Expected:
-
-| Container | Port | Status |
-| --- | --- | --- |
-| `backend-postgres-1` | **5433** → 5432 | running (healthy) |
-| `backend-minio-1` | **9000**, **9001** | running |
-
-Verify Postgres:
-
-```bash
-docker port backend-postgres-1
-# 5432/tcp -> 0.0.0.0:5433
-
-docker exec backend-postgres-1 psql -U forgedata -d forgedata -c "SELECT 1;"
+python -c "import psycopg, os; psycopg.connect(host=os.environ['POSTGRES_HOST'], user=os.environ['POSTGRES_USER'], password=os.environ['POSTGRES_PASSWORD'], dbname='postgres', sslmode='require'); print('connected')"
 ```
 
 ### Step 2 — Python virtualenv
@@ -136,7 +131,7 @@ curl http://127.0.0.1:8000/api/projects
 ```
 
 - API docs: http://127.0.0.1:8000/docs
-- MinIO console: http://127.0.0.1:9001 (login `forgedata` / `forgedata`)
+- Uploaded files: Supabase dashboard → Storage → your bucket
 
 ### Step 6 — Connect frontend
 
@@ -154,9 +149,8 @@ Restart Next.js (`npm run dev` from repo root).
 
 ```bash
 cd backend
-docker compose up -d
-source .venv/bin/activate
-./scripts/run-dev.sh
+source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
+./scripts/run-dev.sh               # Windows: .\scripts\run-dev-detached.ps1
 ```
 
 In another terminal (repo root):
@@ -190,7 +184,7 @@ npm run dev
 | --- | --- | --- |
 | `POST` | `/api/projects/{id}/files` | ✅ |
 
-**Stack:** S3-compatible object storage (MinIO locally, or Supabase Storage), SHA-256 hash, PostgreSQL `documents` table
+**Stack:** S3-compatible object storage (Supabase Storage), SHA-256 hash, PostgreSQL `documents` table
 
 ### Duplicate file handling
 
@@ -210,12 +204,12 @@ Copy from `.env.example`. Required for M1–M4:
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `DATABASE_URL` or `POSTGRES_*` | local Docker or Supabase pooler | all DB services |
+| `POSTGRES_*` | Supabase session pooler | all DB services |
 | `PROJECT_SERVICE_URL` | `http://localhost:8001` | gateway, file-service |
 | `FILE_SERVICE_URL` | `http://localhost:8002` | gateway |
 | `QUESTION_SERVICE_URL` | `http://localhost:8003` | gateway |
 | `EVIDENCE_SERVICE_URL` | `http://localhost:8004` | gateway |
-| `OBJECT_STORAGE_*` | MinIO locally or Supabase Storage S3 | file-service |
+| `OBJECT_STORAGE_*` | Supabase Storage (S3) | file-service |
 | `CORS_ORIGINS` | `http://localhost:3000` | all services |
 | `LLM_PROVIDER` | `off` / `gemini` / `groq` | question-service (optional) |
 | `LLM_API_KEY` | API key from provider | question-service (optional) |
@@ -373,7 +367,8 @@ get HTTP 501 on URL-only ingest.
 ### How to test M4 (extraction only)
 
 - **Automated:** `python -m pytest tests/unit/test_evidence.py tests/module/test_evidence_api.py -q`
-- **End to end:** start all services (`scripts/run-dev.ps1`), open a job, click **Evidence**.
+- **End to end:** start all services (`scripts/run-dev.sh`, or
+  `scripts/run-dev-detached.ps1` on Windows), open a job, click **Evidence**.
   Upload a PDF or add a web URL, then re-scan. Seed PDF (`Meridian_MFC-GV-100`) shows
   `285 PSI`; `VB-220` datasheet + catalog pair shows **conflicting** pressure.
 
@@ -668,9 +663,9 @@ python -m pytest tests/unit/test_qa.py tests/unit/test_output_render.py \
 
 ---
 
-## Switch to Supabase (Postgres + Storage)
+## Supabase setup (Postgres + Storage)
 
-Local Docker Postgres/MinIO still works. To use a hosted Supabase project instead:
+Supabase provides the database, object storage, and auth. Set it up once:
 
 ### 1. Create the project
 
@@ -717,9 +712,7 @@ OBJECT_STORAGE_SECURE=true
 OBJECT_STORAGE_REGION=ap-south-1
 ```
 
-Comment out the local MinIO `OBJECT_STORAGE_*` lines so they do not override these.
-
-Restart **file-service** (and the other services so they pick up `DATABASE_URL`). You can stop Docker Postgres/MinIO after this — they are unused.
+Restart the services so they pick up the new values.
 
 ### 4. Check it
 
@@ -739,34 +732,31 @@ which alembic   # must be backend/.venv/bin/alembic
 alembic upgrade head
 ```
 
-### Postgres connection refused (port 5432)
+### Postgres connection refused / times out
 
-Something else owns port 5432 on your Mac. **Use 5433** — already set in `.env.example`.
+Use the **session pooler** host (`aws-0-<region>.pooler.supabase.com`), not
+`db.<ref>.supabase.co` — the direct host is IPv6-only and hangs on networks
+without IPv6 (common on Windows).
 
-```bash
-docker compose ps
-docker port backend-postgres-1   # must show 0.0.0.0:5433
-```
+Do not percent-encode `POSTGRES_PASSWORD`; it is passed as a discrete
+connection parameter, not inside a URL, so `%` and `!` are taken literally.
 
-If `docker compose up` fails with "port already allocated", keep Postgres on **5433** (do not change back to 5432).
+### `ModuleNotFoundError` for a native extension
 
-### Docker daemon not running
-
-```bash
-colima stop && colima start
-# OR open Docker Desktop
-docker info
-docker compose up -d
-```
-
-### File upload fails (MinIO)
+Errors like `No module named 'pydantic_core._pydantic_core'`, `no pq wrapper
+available` (psycopg), or `No module named '_cffi_backend'` mean a wheel
+unpacked badly — common when the repo was extracted from a zip. Reinstall the
+one package cleanly rather than rebuilding the venv:
 
 ```bash
-docker compose up -d
-docker compose ps    # minio must be running
+pip install --force-reinstall --no-cache-dir <package>
 ```
 
-Check `backend/.env` has all `OBJECT_STORAGE_*` vars from `.env.example`.
+### File upload fails (object storage)
+
+Check `backend/.env` has every `OBJECT_STORAGE_*` var from `.env.example`,
+that `OBJECT_STORAGE_SECURE=true`, and that the bucket named in
+`OBJECT_STORAGE_BUCKET` exists in Supabase → Storage.
 
 ### Gateway returns 502 on upload
 
@@ -791,7 +781,7 @@ pytest
 Postgres-backed (optional):
 
 ```bash
-TEST_DATABASE_URL=postgresql+psycopg://forgedata:forgedata@localhost:5433/forgedata pytest
+TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/scratch_db pytest
 ```
 
 ---
@@ -812,7 +802,7 @@ backend/
 │   └── evidence_fields.py      goal-aware Evidence field sets
 ├── services/
 │   ├── project_service/        :8001 — job CRUD
-│   ├── file_service/           :8002 — uploads, web sources, S3/MinIO
+│   ├── file_service/           :8002 — uploads, web sources, S3 storage
 │   ├── question_service/       :8003 — hybrid question engine
 │   ├── evidence_service/       :8004 — cited attributes (PDF + web)
 │   ├── review_service/         :8005 — conflict / high-risk approval queue
@@ -822,9 +812,10 @@ backend/
 ├── alembic/                    001–008 (projects, documents+source_url, questions,
 │                               attributes, reviews, relationships, outputs)
 │                               M7 added no tables — images reuse `documents`
-├── docker-compose.yml          Postgres (:5433) + MinIO (:9000) — optional if using Supabase
 ├── scripts/run-dev.sh          start gateway + all services (:8001–:8008)
-├── scripts/run-dev.ps1         same on Windows PowerShell
+├── scripts/run-dev-detached.ps1  same on Windows; survives closing the terminal
+├── scripts/stop-dev.ps1        stop everything started by run-dev-detached.ps1
+├── scripts/start-prod.sh       Railway start command (migrations + all 9 processes)
 └── app/config.py               shared settings (all that remains of the monolith)
 ```
 

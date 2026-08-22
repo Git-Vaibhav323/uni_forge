@@ -85,8 +85,8 @@ Full diagrams (request flow, job queue, AI fallback, data stores) are in
 | Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Recharts, GSAP |
 | Auth | Supabase Auth (Google OAuth), `@supabase/ssr` |
 | Backend | FastAPI, Pydantic, SQLAlchemy 2, Alembic, `httpx` (gateway proxy) |
-| Database | PostgreSQL 16 (local Docker, or Supabase Postgres) |
-| Object storage | MinIO locally, or Supabase Storage / any S3-compatible bucket |
+| Database | Supabase Postgres (PostgreSQL 16) |
+| Object storage | Supabase Storage (S3-compatible API) |
 | AI | Gemini (input phase); Groq → Gemini → OpenRouter fallback chain (report phase) |
 | Testing | pytest (backend, ~465 tests), `tsc`/`eslint`/`next build` (frontend) |
 | Deployment | Netlify (frontend), Railway (backend) |
@@ -172,8 +172,7 @@ behind a `202 + job id` response and a poll loop
   `catalog_lines`, `user_profiles`, …), managed by Alembic (`backend/alembic/`,
   migrations `001`–`012`).
 - **Object storage** — uploaded documents and generated report artifacts,
-  S3-compatible API (MinIO locally, Supabase Storage or any S3 bucket in
-  production).
+  S3-compatible API (Supabase Storage).
 - **Supabase Auth** is a separate concern from both — it never holds
   ForgeData's own data, and ForgeData never reads/writes through Supabase's
   REST/RLS layer, only through its own SQLAlchemy connection to Postgres.
@@ -249,7 +248,6 @@ forge/
 │   ├── development/               full local setup, troubleshooting
 │   └── testing/                   suite structure, delivery-format scorecard
 ├── context.md                 governing data rules
-├── plan.md                    original microservices build plan (historical)
 ├── netlify.toml                frontend deploy config
 └── backend/railway.json         backend deploy config
 ```
@@ -257,13 +255,12 @@ forge/
 ## 12. Local development setup
 
 ```bash
-# Infra
-cd backend && cp .env.example .env && docker compose up -d
-
-# Backend
+# Backend — Postgres and object storage are Supabase, so there is no
+# local infra to start; fill backend/.env in first (see §13).
+cd backend && cp .env.example .env
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && alembic upgrade head
-./scripts/run-dev.sh
+./scripts/run-dev.sh                # Windows: .\scripts\run-dev-detached.ps1
 
 # Frontend (separate terminal, repo root)
 cp .env.example .env.local
@@ -377,7 +374,7 @@ Full checklist: [`docs/deployment/README.md#production-checklist`](docs/deployme
 ## 22. Troubleshooting
 
 Common issues (migration errors, Postgres connection, sign-in loops, 401s,
-MinIO, Netlify/Railway-specific) with fixes:
+object storage, Netlify/Railway-specific) with fixes:
 [`docs/development/README.md#troubleshooting`](docs/development/README.md#troubleshooting).
 
 ## 23. Security considerations

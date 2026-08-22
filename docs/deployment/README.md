@@ -53,12 +53,12 @@ hostnames instead of `localhost`.
 
    | Variable | Value |
    | --- | --- |
-   | `DATABASE_URL` or `POSTGRES_*` | Your Postgres (Supabase session pooler recommended — see `backend/README.md` → **Switch to Supabase**) |
-   | `OBJECT_STORAGE_*` | Your S3-compatible bucket (Supabase Storage or otherwise) |
+   | `POSTGRES_*` | Supabase session pooler (see `backend/README.md` → **Supabase setup**) |
+   | `OBJECT_STORAGE_*` | Supabase Storage (S3 connection) |
    | `CORS_ORIGINS` | Your Netlify URL, e.g. `https://your-app.netlify.app` |
-   | `SUPABASE_URL` | From your Supabase project |
-   | `SUPABASE_JWT_SECRET` | Project Settings → API → JWT Secret (Legacy) |
-   | `INTERNAL_SERVICE_TOKEN` | `openssl rand -hex 32` — **required** in production, unlike local dev |
+   | `SUPABASE_URL` | Project Settings → API → Project URL. Required — projects on the newer JWT Signing Keys sign tokens ES256, verified against this host's JWKS endpoint |
+   | `SUPABASE_JWT_SECRET` | JWT Keys → **Legacy JWT Secret** tab. Only used for legacy HS256 tokens; harmless to set either way |
+   | `INTERNAL_SERVICE_TOKEN` | Any long random value — `openssl rand -hex 32`, or `python -c "import secrets; print(secrets.token_hex(32))"` on Windows. **Required** in production, unlike local dev |
    | `LLM_PROVIDER` / `LLM_API_KEY` | Optional — question wording |
    | `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` | Optional — report generation fallback chain |
 

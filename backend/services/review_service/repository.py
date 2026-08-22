@@ -47,8 +47,22 @@ def row_to_review_item(row: ReviewItemRow) -> ReviewItem:
 
 
 def list_review_items(db: Session, project: ProjectRow) -> list[ReviewItem]:
-    """Return the review queue, reconciled against the current record."""
+    """Return the review queue, reconciled against the current record.
+
+    `sync_reviews` is a write despite being reached through a GET: it
+    materializes a `ReviewItemRow` per open hold, each with a freshly minted
+    random id, and those ids are what the client posts back to decide on. The
+    commit is therefore load-bearing, not an optimization — `get_db` closes the
+    session on the way out, which rolls back an uncommitted transaction, so
+    without this the rows the client just received would never exist and every
+    decision would 404 on a review id the server had itself handed out.
+
+    Safe to call repeatedly: `derive_review_items` reconciles against the rows
+    already stored for the project (keyed by field) rather than inserting
+    blindly, so a reload updates the existing queue instead of duplicating it.
+    """
     sync_reviews(db, project)
+    db.commit()
     rows = db.scalars(
         select(ReviewItemRow)
         .where(ReviewItemRow.project_id == project.id)

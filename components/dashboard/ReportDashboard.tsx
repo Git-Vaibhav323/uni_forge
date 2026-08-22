@@ -33,7 +33,7 @@ import {
   extractExecutiveSummary,
   outputFormatLabel,
 } from "@/lib/analytics";
-import { outputTypeForProject, stepHref } from "@/lib/workflow";
+import { outputTypeForProject, readyToGenerate, stepHref } from "@/lib/workflow";
 import { countUp, gsapReveal } from "@/lib/motion";
 import {
   CompletenessDonut,
@@ -152,10 +152,23 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
       return api.generateOutput(project.id, type);
     },
     {
-      onSuccess: () => {
+      onSuccess: (result) => {
         refreshOutputs();
         refreshProject();
         refreshAttributes();
+        // The request succeeding is not the same as a file existing: the QA
+        // gate can reject an artifact and still return 200, recording why on
+        // the row with no `downloadUrl` attached (see `OutputArtifact`).
+        // Reporting "ready" there sends the user to a download that is not
+        // there — surface the gate's own reason instead.
+        if (result && !result.downloadUrl) {
+          toast.error(
+            "Report blocked by the QA gate",
+            result.qaNotes?.[0] ??
+              "Nothing was written for this job. See the QA notes below."
+          );
+          return;
+        }
         toast.success("Report ready", "The new file is available to download.");
       },
     }
@@ -177,6 +190,20 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
   if (!project) return null;
 
   const blocked = workflow.needsReview;
+  /**
+   * A catalog job cannot print until its feed has actually been enriched:
+   * `outputTypeForProject` sends it to the delivery format, and generating
+   * that against an unprocessed feed produces an artifact the QA gate fails
+   * ("No catalog rows on this job"), leaving nothing to download. Background
+   * pre-generation already refuses to start in that state (`JobProvider` ->
+   * `readyToGenerate`); gating the visible button on the same predicate keeps
+   * the two in agreement, as `readyToGenerate`'s own contract promises.
+   *
+   * Kept separate from `blocked` so each state explains itself — an open hold
+   * and an unprocessed feed need different wording and a different next step.
+   */
+  const notReady = !blocked && !readyToGenerate(project, reviewItems);
+  const cannotPrint = blocked || notReady;
   const showComparison = comparison.length > 0;
   const hasCaveats =
     gaps.length > 0 ||
@@ -226,6 +253,29 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
         </div>
       )}
 
+      {notReady && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-review/30 bg-review-soft px-4 py-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-review" />
+            <div>
+              <p className="text-[13px] font-medium text-ink">
+                Catalog feed not processed yet
+              </p>
+              <p className="mt-0.5 text-[12px] text-muted">
+                This job&rsquo;s deliverable is the delivery format, which is
+                built from the enriched feed. Run enrichment on the Catalog
+                step first — printing now would produce an empty file.
+              </p>
+            </div>
+          </div>
+          <Link href={stepHref(projectId, "catalog")}>
+            <Button variant="secondary" size="sm">
+              Open catalog <ArrowRight size={13} />
+            </Button>
+          </Link>
+        </div>
+      )}
+
       {/* Executive summary + actions — the final stage of the workflow, so it
           gets the elevated surface tier rather than the ordinary card tier. */}
       <Card className="glass-panel">
@@ -260,7 +310,7 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
               loadingLabel="Printing…"
               success={print.success}
               successLabel="Report ready"
-              disabled={blocked}
+              disabled={cannotPrint}
               onClick={() => print.run()}
             >
               {output ? "Print again" : "Print report"}
@@ -293,6 +343,11 @@ export function ReportDashboard({ projectId }: { projectId: string }) {
           {blocked && (
             <p className="mb-2 text-[12px] text-review">
               Printing is disabled while holds are open.
+            </p>
+          )}
+          {notReady && (
+            <p className="mb-2 text-[12px] text-review">
+              Printing is disabled until the catalog feed is enriched.
             </p>
           )}
 

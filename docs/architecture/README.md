@@ -17,7 +17,7 @@ abstention over hallucination, bulk-fix propagation), see
 flowchart TD
     Browser["Browser<br/>Next.js App Router"]
     Netlify["Netlify<br/>(frontend hosting)"]
-    Supabase["Supabase<br/>Auth (Google OAuth) + Postgres + Storage,\nor local Postgres/MinIO"]
+    Supabase["Supabase<br/>Auth (Google OAuth) + Postgres + Storage"]
     Gateway["API Gateway :8000<br/>(Railway, public)"]
 
     subgraph Services["Backend services — one container, internal ports only"]
@@ -111,8 +111,8 @@ on Review and Report) is built on top of.
 
 | Store | Holds | Where |
 | --- | --- | --- |
-| **Postgres** | Every ForgeData table: `projects`, `documents`, `attributes`, `questions`, `review_items`, `outputs`, `task_jobs`, `catalog_lines`, `user_profiles`, etc. | Local Docker, or Supabase's Postgres (same instance Auth uses, reached directly via `DATABASE_URL` — **not** through Supabase's REST/RLS layer) |
-| **Object storage** | Uploaded documents, generated report artifacts | Local MinIO, or Supabase Storage (S3-compatible) |
+| **Postgres** | Every ForgeData table: `projects`, `documents`, `attributes`, `questions`, `review_items`, `outputs`, `task_jobs`, `catalog_lines`, `user_profiles`, etc. | Supabase's Postgres (same instance Auth uses, reached directly via the `POSTGRES_*` connection parameters — **not** through Supabase's REST/RLS layer) |
+| **Object storage** | Uploaded documents, generated report artifacts | Supabase Storage (S3-compatible) |
 | **Supabase Auth** | User identity only — session, Google OAuth, JWT issuance | Supabase-hosted; nothing else touches it |
 
 ForgeData never uses Supabase's PostgREST/RLS layer for its own data — the

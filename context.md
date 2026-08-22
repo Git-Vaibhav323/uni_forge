@@ -103,7 +103,7 @@ forgedata/
   object storage (MinIO or Supabase S3), `pypdf` for PDF text, deterministic
   label→field rules for extraction (no LLM required today). Optional later:
   pgvector/embeddings, OCR, Apify for JS-heavy web pages. Pint for units in M5.
-  See `backend/requirements.txt` and `plan.md`.
+  See `backend/requirements.txt` and `docs/architecture/README.md`.
 
 ## The data contract (READ THIS BEFORE CHANGING SCHEMAS)
 

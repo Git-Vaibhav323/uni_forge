@@ -42,8 +42,7 @@ if they don't match. Two lines to fix, not a rewrite.
 
 1. **Start the backend** (from your `backend/` folder):
    ```bash
-   docker compose up -d          # Postgres :5433, MinIO :9000/9001
-   source .venv/bin/activate     # Python 3.12 venv
+   source .venv/bin/activate     # Python 3.12 venv (Postgres + storage are Supabase)
    alembic upgrade head          # use .venv/bin/alembic
    ./scripts/run-dev.sh          # gateway :8000 + project-service + file-service
    ```

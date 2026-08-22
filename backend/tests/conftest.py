@@ -1,6 +1,27 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
+
+import shared.load_env  # noqa: F401 — must populate os.environ before any config import
+
+# `shared/load_env.py` loads backend/.env with `override=True`, so anything a
+# developer configures for real use leaks into the suite. Two settings make
+# that actively harmful, so they are neutralised here — before the first
+# `app.config` import reads them — and results never depend on local .env
+# contents. Individual tests still monkeypatch these freely.
+#
+# 1. INTERNAL_SERVICE_TOKEN — tests call each service directly through
+#    TestClient with no gateway in front to stamp `X-Internal-Auth`.
+#    `require_internal_caller` no-ops when unset, but once the token is
+#    configured every direct-to-service test fails with 401.
+# 2. LLM credentials — with a real provider key present the suite makes live
+#    network calls: slow, non-deterministic, and billable. Off is also the
+#    baseline a clean checkout runs on.
+os.environ["INTERNAL_SERVICE_TOKEN"] = ""
+os.environ["LLM_PROVIDER"] = "off"
+for _key in ("LLM_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+    os.environ[_key] = ""
 
 import pytest
 from fastapi.testclient import TestClient

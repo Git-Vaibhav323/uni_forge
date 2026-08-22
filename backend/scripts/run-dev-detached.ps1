@@ -1,8 +1,9 @@
 # Run all ForgeData backend services as DETACHED processes.
 #
-# Unlike run-dev.ps1 (which uses Start-Job, tying every service to the calling
-# PowerShell session — close the terminal and they all die), this launches each
-# service with Start-Process so they outlive the shell that started them.
+# Launches each service with Start-Process so they outlive the shell that
+# started them — closing this terminal leaves the stack running. (The earlier
+# Start-Job version tied every service to the calling session, so they all
+# died with it.) Use scripts/run-dev.sh for a foreground stack instead.
 # Per-service logs land in backend/.logs/<service>.log.
 #
 # Usage (from backend/):  .\scripts\run-dev-detached.ps1
